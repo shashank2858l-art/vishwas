@@ -1,0 +1,231 @@
+VISHWAS PROJECT HANDOFF FOR ANTIGRAVITY
+Updated 28 November 2026, India time
+Workspace: E:\vishwas
+
+QUICK STATUS
+
+- The local app and API were running when this handoff was written.
+  Web app: http://localhost:3000/login
+  API health: http://127.0.0.1:5000/api/health
+  Both returned HTTP 200 on the latest check.
+- The app uses the new hosted Supabase project, vishwas, in Mumbai.
+  Project reference: xshtqcjosrbgxqlrxcvr
+  API URL: https://xshtqcjosrbgxqlrxcvr.supabase.co
+- The Supabase schema and both face migrations are applied to that project.
+  The admin password step and the face enrollment challenge were verified on
+  the live local API. A full human enrollment or replacement has yet to be
+  verified.
+- Google sign-in remains open. The latest authorize request returned HTTP 400
+  with "Unsupported provider: missing OAuth secret". See the steps below.
+- The application and face worker have run locally. A Dockerfile and Render
+  blueprint are prepared for future deployment. Deployment is a separate
+  phase and has not occurred.
+- Changes are in the current working tree on main. Review git status and the
+  existing diff before editing. The supplied ONNX model files are currently
+  untracked. Keep them available in backend/models.
+
+1. DATABASE RECOVERY
+
+The original Supabase hostname, xykwintdxvigsxvqdguw.supabase.co, returned
+ENOTFOUND. The account connection could not access that project, so the user
+approved starting fresh. A new project was created and the database schema and
+complaint-media storage bucket were initialized. Existing records from the
+old project were not recovered.
+
+The baseline SQL is backend/supabase/deploy.sql. It creates users, complaints,
+complaint_timeline, validations, assignments, audit_logs, fundraisers and
+donations. The app tables have row-level security and are accessed by the
+backend's service role. Local backend configuration points to the new
+project. The server key and face encryption key are in ignored backend/.env.
+The local frontend uses the public Supabase key in frontend/.env.local.
+Preserve these files and avoid printing their contents.
+
+The hosted migration history contains all three entries:
+
+  vishwas_backend_schema       Hosted version 20261128142129
+  local_admin_face              Hosted version 20261128153816
+  admin_face_replacement        Hosted version 20261128160818
+
+The corresponding face migration files in the repository are:
+
+  backend/supabase/migrations/20261128151247_local_admin_face.sql
+  backend/supabase/migrations/20261128160609_admin_face_replacement.sql
+
+The hosted and local timestamps differ because the connector assigned hosted
+history versions when applying the SQL. For the current project, inspect
+migration history before applying anything. For a new database, install
+deploy.sql first, then the two face migration files in order.
+
+The Express health endpoint now tests a Supabase query and returns HTTP 503
+if it fails. Database-integrated smoke tests previously passed for email
+signup and login, complaint submission and tracking, voting, fundraiser
+creation, image upload, and donation totals. Test records were removed.
+
+2. ADMIN SIGN-IN AND LOCAL FACE MODELS
+
+Luxand calls and credentials were removed from the live face implementation.
+Express starts one persistent Python worker using OpenCV Headless and NumPy.
+The supplied models in backend/models are:
+
+  face_detection_yunet_2023mar.onnx
+  face_recognition_sface_2021dec_int8.onnx
+  minifasnet_v2.onnx
+
+YuNet detects a single face and landmarks. MiniFASNet V2 checks liveness on
+each accepted frame. SFace aligns the face and provides a 128-value embedding
+for one-to-one matching. The server issues a short-lived password session
+and a three-capture challenge with a front-facing capture and randomized
+turn order. It checks pose, lighting, blur, consistency and replay. Face
+templates are encrypted with AES-256-GCM. Camera frames are processed in
+memory. Google sign-in and the ordinary password route cannot issue an admin
+session. Admin requests require a face- or recovery-verified session.
+
+The admin sign-in HTTP 503 was reproduced and traced to missing
+admin_face_factors and admin_face_codes. The user approved applying the
+face migrations to hosted Supabase. The password and challenge requests
+subsequently returned HTTP 200. Both tables and the redemption/replacement
+functions are restricted to the backend service role.
+
+Capture controls were moved above the preview. On enrollment, consent enables
+Start Camera even before the code is entered. The code is required to begin
+the captures. A replacement link appears on the verification page after
+password sign-in for an already enrolled administrator.
+
+3. USING THE ADMIN CODES
+
+- First enrollment uses a 10-digit, single-use code valid for 24 hours.
+  The current code was issued into the ignored file
+  backend/.env.admin-enrollment.local. Copy only the value after the equals
+  sign and keep any leading zeros. The older 32-character enrollment code
+  was superseded. The last live check showed that this admin had no enrolled
+  face, so the first enrollment must be completed before replacement.
+- To replace the person after enrollment, issue a fresh 10-digit replacement
+  code. Sign in with the administrator password and choose Replace Enrolled
+  Face. The new person should consent and take all three captures. A code is
+  bound to that administrator and the current enrolled face version. A
+  successful replacement invalidates previous admin sessions and older
+  replacement codes.
+- Recovery login and template deletion still take separate 32-character
+  single-use codes. Recovery works without the camera. Use Recovery and
+  biometric settings on the face screen.
+
+To issue a fresh code for the current hosted project, open PowerShell in
+E:\vishwas\backend and use one of these commands. The result is private.
+
+  node src/jobs/issue-admin-face-code.js admin@vishwas.com enroll --target=https://xshtqcjosrbgxqlrxcvr.supabase.co
+  node src/jobs/issue-admin-face-code.js admin@vishwas.com replace --target=https://xshtqcjosrbgxqlrxcvr.supabase.co
+  node src/jobs/issue-admin-face-code.js admin@vishwas.com login --target=https://xshtqcjosrbgxqlrxcvr.supabase.co
+
+The same issuer supports the delete purpose, and the --target argument is
+optional for a local Supabase stack. Preserve the current JWT secret and face
+encryption key across restarts. The JWT secret is used for the numeric code
+digests. Changing the face encryption key makes earlier templates unreadable
+without the original key.
+
+4. GOOGLE SIGN-IN: NEXT TASK
+
+The local frontend has the new project's URL and publishable key. Supabase
+lists Google as enabled and the OAuth client ID is present, but the authorize
+endpoint reports a missing OAuth client secret. Both local callbacks were
+saved to the Supabase redirect allowlist:
+
+  http://localhost:3000/auth/callback
+  http://127.0.0.1:3000/auth/callback
+
+The existing Google Cloud web OAuth client is named vishwas. At the last
+inspection it still had the old Supabase callback saved. The new callback
+was entered in the Google Cloud form as a draft, pending Save:
+
+  https://xshtqcjosrbgxqlrxcvr.supabase.co/auth/v1/callback
+
+Finish the credential step in the dashboards:
+
+  1. Google Cloud Console > Google Auth Platform > Clients > vishwas.
+     Save the exact new callback under Authorized redirect URIs.
+  2. If the secret for this OAuth client is unavailable, use Add client
+     secret. Copy the new secret at creation time. Keep the existing secret
+     active unless you intentionally plan to rotate it.
+  3. In Supabase Authentication > Sign In / Providers > Google, paste the
+     secret into Client Secret (for OAuth) and click Save. The existing
+     client ID should be retained. Never paste the secret into chat, this
+     handoff, or any NEXT_PUBLIC variable.
+  4. Verify that /auth/v1/authorize redirects to accounts.google.com. Test
+     Continue with Google from http://localhost:3000/login and confirm that
+     the browser returns through /auth/callback and the API creates or
+     restores a citizen session. Google Cloud may require a permitted test
+     account depending on the client's audience settings.
+
+Supabase provider:
+  https://supabase.com/dashboard/project/xshtqcjosrbgxqlrxcvr/auth/providers?provider=Google
+Google OAuth clients:
+  https://console.cloud.google.com/auth/clients
+
+The React DevTools suggestion and the Chrome extension CSP warning were
+separate from the admin database 503 and this Google OAuth error.
+
+5. STARTUP, FILES AND VERIFICATION
+
+Windows backend setup if the existing virtual environment is missing:
+
+  cd E:\vishwas\backend
+  npm ci
+  py -3.12 -m venv .venv
+  .venv/Scripts/python.exe -m pip install -r face/requirements.txt
+  npm start
+
+In another terminal:
+
+  cd E:\vishwas\frontend
+  npm ci
+  npm run dev
+
+If both ports already have the project running, reuse those services. After
+backend code or environment edits, restart that service and start a new admin
+login. Pending face challenges are held in memory.
+
+Main files to inspect:
+
+  backend/face/worker.py                  CPU models and image checks
+  backend/face/README.md                  Detailed startup, API and deployment
+  backend/src/services/face-worker.js    Node-to-Python worker and timeouts
+  backend/src/services/face.service.js   Sessions, challenges, biometric checks
+  backend/src/models/admin-face.model.js Supabase access to factors and codes
+  backend/src/jobs/issue-admin-face-code.js
+  backend/src/services/auth.service.js
+  backend/src/middleware/auth.js
+  backend/src/app.js                      Health and request-size limits
+  frontend/src/components/admin/AdminFaceCapture.tsx
+  frontend/src/app/admin/{register-face,verify-face,replace-face}/page.tsx
+  frontend/src/services/authService.ts
+  frontend/src/app/auth/callback/page.tsx
+  backend/Dockerfile and backend/render.yaml
+
+Checks run:
+
+  node --test test/face-auth.test.js
+  .venv/Scripts/python.exe -m unittest discover -s test -p face_worker_test.py
+
+Run both from backend. Seven Node tests passed after the code change, and
+four Python worker tests passed earlier. Embedded PostgreSQL integration
+verified code redemption, deletion and revocation. Later SQL tests verified
+replacement rejects expired, stale and reused codes and rotates the face
+version. Frontend TypeScript and focused ESLint checks passed. The local
+replacement page returned HTTP 200. The existing AuthContext.tsx lint rule
+for setState in an effect appeared outside the focused checks.
+
+On Windows, 150 synthetic runs of the three model calls measured 34.7 ms
+median and 37.8 ms p95. The worker peaked at 75.8 MiB working set and used
+5.16 CPU seconds over 5.22 wall seconds. A separately measured loaded API
+process used 87.9 MiB RSS. In a burst test the worker processed one request
+and correctly returned HTTP 429 for seven overlapping requests.
+
+The user had no consented test dataset. Real-person matching accuracy,
+lighting/pose tolerance and print, screen or video replay resistance still
+need calibration. Some real console logs showed repeated pose rejections,
+so reproduce with consent if the camera challenge remains difficult. The
+Docker Desktop Linux engine did not start during testing, so a full local
+Supabase stack and the Linux/Render deployment were not tested. Use the
+existing hosted project for local development, or see backend/face/README.md
+for bringing up a separate local stack. Before planning a Render deployment,
+validate Linux memory and latency under Render Free limits and update the
+production environment separately.
