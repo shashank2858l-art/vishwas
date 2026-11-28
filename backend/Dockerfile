@@ -16,5 +16,6 @@ COPY src ./src
 COPY face/worker.py ./face/worker.py
 COPY models ./models
 ENV NODE_ENV=production
+RUN install -d -o node -g node /app/logs
 USER node
 CMD ["node", "src/server.js"]
