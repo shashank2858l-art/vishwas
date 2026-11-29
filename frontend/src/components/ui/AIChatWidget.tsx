@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import { MessageSquare, X, Send, Bot, User, Minimize2, Maximize2 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useI18n } from "@/lib/i18n/I18nContext";
 
 type Message = {
   role: "user" | "model";
@@ -12,15 +13,16 @@ type Message = {
 };
 
 export function AIChatWidget() {
+  const { t } = useI18n();
   const [isOpen, setIsOpen] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
-  const [messages, setMessages] = useState<Message[]>([
-    { role: "model", text: "Hi! I'm VISHWAS AI. I can help you navigate the platform, explain features, or even draft a complaint for you. How can I assist you today?" }
-  ]);
+  const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const router = useRouter();
+
+  const displayedMessages = [{ role: "model" as const, text: t("chat.greeting") }, ...messages];
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -39,6 +41,7 @@ export function AIChatWidget() {
     setInput("");
     
     // Optimistic UI
+    const historySnapshot = [{ role: "model" as const, text: t("chat.greeting") }, ...messages];
     const newMessages: Message[] = [...messages, { role: "user", text: userMessage }];
     setMessages(newMessages);
     setIsLoading(true);
@@ -49,7 +52,7 @@ export function AIChatWidget() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           message: userMessage,
-          history: messages.map(m => ({ role: m.role, text: m.text }))
+          history: historySnapshot.map(m => ({ role: m.role, text: m.text }))
         }),
       });
 
@@ -57,12 +60,12 @@ export function AIChatWidget() {
 
       if (!response.ok) {
         if (response.status === 429) {
-          throw new Error("I am receiving too many requests right now. Please wait a few seconds and try again.");
+          throw new Error(t("chat.rateLimit"));
         }
-        throw new Error(data.error || "Failed to fetch response");
+        throw new Error(data.error || t("chat.errorDefault"));
       }
 
-      let replyText = data.reply || "I encountered an error.";
+      let replyText = data.reply || t("chat.errorDefault");
 
       // Check for navigation command
       const routeRegex = /___ROUTE_([^_]+)___/;
@@ -84,7 +87,7 @@ export function AIChatWidget() {
 
       setMessages(prev => [...prev, { role: "model", text: replyText }]);
     } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : "Sorry, I am having trouble connecting to the network right now.";
+      const errorMessage = error instanceof Error ? error.message : t("chat.networkError");
       setMessages(prev => [...prev, { role: "model", text: errorMessage }]);
     } finally {
       setIsLoading(false);
@@ -102,6 +105,7 @@ export function AIChatWidget() {
             whileHover={{ scale: 1.05 }}
             whileTap={{ scale: 0.95 }}
             onClick={() => setIsOpen(true)}
+            suppressHydrationWarning
             className="fixed bottom-6 right-6 w-14 h-14 bg-accent text-white rounded-full flex items-center justify-center shadow-2xl z-50 hover:bg-accent/90 transition-colors border-2 border-white/20"
           >
             <Bot size={28} />
@@ -130,8 +134,8 @@ export function AIChatWidget() {
                   <Bot size={20} />
                 </div>
                 <div>
-                  <h3 className="font-semibold text-sm">VISHWAS Assistant</h3>
-                  <p className="text-[10px] text-white/80">Civic Intelligence Active</p>
+                  <h3 className="font-semibold text-sm">{t("chat.title")}</h3>
+                  <p className="text-[10px] text-white/80">{t("chat.subtitle")}</p>
                 </div>
               </div>
               <div className="flex items-center gap-2">
@@ -146,7 +150,7 @@ export function AIChatWidget() {
 
             {/* Chat Area */}
             <div className="flex-1 overflow-y-auto p-4 space-y-4 scroll-smooth">
-              {messages.map((msg, i) => (
+              {displayedMessages.map((msg, i) => (
                 <div key={i} className={cn("flex w-full", msg.role === "user" ? "justify-end" : "justify-start")}>
                   <div className={cn(
                     "max-w-[85%] p-3 rounded-2xl text-sm leading-relaxed shadow-sm",
@@ -180,7 +184,7 @@ export function AIChatWidget() {
                   type="text"
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
-                  placeholder="Describe your issue..."
+                  placeholder={t("chat.placeholder")}
                   className="flex-1 bg-transparent border-none focus:outline-none px-3 py-2 text-sm text-text-primary placeholder:text-text-muted"
                 />
                 <button 

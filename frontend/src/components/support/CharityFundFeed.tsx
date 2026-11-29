@@ -1,14 +1,16 @@
 "use client";
 
 import { FundraiserFeed } from "./FundraiserFeed";
+import { useI18n } from "@/lib/i18n/I18nContext";
 
 export function CharityFundFeed({ onCreateClick }: { onCreateClick?: () => void }) {
+  const { t } = useI18n();
   return (
     <FundraiserFeed
       categoryFilter="community"
       onCreateClick={onCreateClick}
-      emptyTitle="No Active Charity Funds Yet"
-      emptyDescription="Registered NGOs and verified community trusts can launch a Community & NGO Trust campaign here."
+      emptyTitle={t("support.charity.emptyTitle")}
+      emptyDescription={t("support.charity.emptyDesc")}
     />
   );
 }

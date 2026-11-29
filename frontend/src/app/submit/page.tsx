@@ -81,7 +81,7 @@ export default function SubmitPage() {
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
-  const { t } = useI18n();
+  const { t, bcp47 } = useI18n();
 
   /* Pre-fill from URL */
   useEffect(() => {
@@ -97,10 +97,10 @@ export default function SubmitPage() {
   }, []);
 
   /* Speech recognition */
-  const speech = useSpeechRecognition("en-IN");
+  const speech = useSpeechRecognition(bcp47);
   
   /* Text to Speech */
-  const tts = useTextToSpeech("en-IN");
+  const tts = useTextToSpeech(bcp47);
 
   /* Combined transcript text */
   const fullText = speech.transcript + speech.interimTranscript;
@@ -186,7 +186,7 @@ export default function SubmitPage() {
       const complaintCode = result?.complaint_code || result?.id || "";
       router.push(`/processing?id=${complaintCode}&pin=${result?.pin_code || ""}`);
     } catch (err) {
-      setSubmitError(err instanceof Error ? err.message : "Submission failed. Please try again.");
+      setSubmitError(err instanceof Error ? err.message : t("submit.error.failed"));
     } finally {
       setIsSubmitting(false);
     }
@@ -205,15 +205,13 @@ export default function SubmitPage() {
   const getStepInstructions = () => {
     switch (step) {
       case "input":
-        return "Please speak or type your complaint. Tap the microphone button to start recording.";
+        return t("submit.instr.input");
       case "category":
-        return "Please select the category that best matches your issue.";
+        return t("submit.instr.category");
       case "details":
-        return "Please tell us if you are reporting for yourself, for someone else, or anonymously.";
-      case "funding":
-        return "Would you like to enable community funding to raise money for this issue?";
+        return t("submit.instr.details");
       case "review":
-        return "Please review your complaint details. If everything is correct, tap submit.";
+        return t("submit.instr.review");
       default:
         return "";
     }
@@ -245,7 +243,7 @@ export default function SubmitPage() {
                 onClick={handleReadAloud}
                 className="rounded-full shadow-md"
               >
-                {tts.isSpeaking ? "Stop" : "Read"}
+                {tts.isSpeaking ? t("submit.stop") : t("submit.read")}
               </Button>
             </div>
           )}
@@ -311,7 +309,7 @@ export default function SubmitPage() {
                   onClick={() => setInputMode("ai_voice")}
                   className={inputMode === "ai_voice" ? "shadow-lg shadow-accent/20" : ""}
                 >
-                  AI Assistant
+                  {t("submit.input.ai")}
                 </Button>
                 <Button
                   variant={inputMode === "voice" ? "primary" : "secondary"}
@@ -376,16 +374,16 @@ export default function SubmitPage() {
                   </div>
 
                   <p className="text-xl font-bold mb-2 text-text-primary">
-                    {speech.isListening ? "Listening... Tap to stop" : "Tap the mic and speak"}
+                    {speech.isListening ? t("submit.voice.listening") : t("submit.voice.tapMic")}
                   </p>
                   <p className="text-base text-text-secondary mb-4 font-medium">
-                    Speak in any language. Your voice is not stored.
+                    {t("submit.voice.hint")}
                   </p>
 
                   {/* Transcript preview */}
                   {(speech.transcript || speech.interimTranscript) && (
                     <div className="mt-4 p-4 rounded-xl bg-bg-primary border border-border text-left">
-                      <p className="text-sm text-text-secondary mb-1 font-medium">Transcript:</p>
+                      <p className="text-sm text-text-secondary mb-1 font-medium">{t("submit.voice.transcript")}</p>
                       <p className="text-text-primary leading-relaxed">
                         {speech.transcript}
                         <span className="text-text-muted">{speech.interimTranscript}</span>
@@ -404,11 +402,11 @@ export default function SubmitPage() {
                 <Card variant="glass" padding="lg">
                   <Textarea
                     label={t("submit.input.placeholder")}
-                    placeholder="Tell us what happened. Include location, people affected, and how long this has been going on..."
+                    placeholder={t("submit.input.textareaPlaceholder")}
                     value={complaintText}
                     onChange={(e) => setComplaintText(e.target.value)}
                     className="min-h-[200px]"
-                    hint={`${complaintText.length} characters`}
+                    hint={t("submit.input.chars", { count: complaintText.length })}
                   />
                 </Card>
               )}
@@ -432,7 +430,7 @@ export default function SubmitPage() {
                       <ImagePlus size={20} className={selectedFiles.length > 0 ? "text-accent" : ""} />
                       <div>
                         <p className={`text-sm font-medium ${selectedFiles.length > 0 ? "text-accent" : ""}`}>
-                          {selectedFiles.length > 0 ? `${selectedFiles.length} file(s) selected` : t("submit.upload.title")}
+                          {selectedFiles.length > 0 ? t("submit.upload.selected", { count: selectedFiles.length }) : t("submit.upload.title")}
                         </p>
                         <p className="text-xs text-text-muted truncate max-w-[200px] sm:max-w-[300px]">
                           {selectedFiles.length > 0 ? selectedFiles.map(f => f.name).join(", ") : t("submit.upload.subtitle")}
@@ -464,7 +462,7 @@ export default function SubmitPage() {
                   icon={<ArrowRight size={24} />}
                   className="w-full sm:w-auto shadow-lg"
                 >
-                  Next Step
+                  {t("submit.btn.next")}
                 </Button>
               </div>
             </motion.div>
@@ -505,7 +503,7 @@ export default function SubmitPage() {
                         "text-sm font-medium",
                         isSelected ? "text-accent" : "text-text-primary"
                       )}>
-                        {cat.label}
+                        {t(`cat.${cat.id}`)}
                       </span>
                     </button>
                   );
@@ -537,13 +535,13 @@ export default function SubmitPage() {
               exit={{ opacity: 0, x: -20 }}
               transition={{ duration: 0.3 }}
             >
-              <h2 className="text-lg font-semibold mb-6 text-center">How would you like to report?</h2>
+              <h2 className="text-lg font-semibold mb-6 text-center">{t("submit.details.title")}</h2>
 
               <div className="grid grid-cols-3 gap-3 mb-8">
                 {[
-                  { mode: "self" as ReportingMode, icon: User, label: "Self", desc: "Your own identity" },
-                  { mode: "anonymous" as ReportingMode, icon: EyeOff, label: "Anonymous", desc: "Identity hidden" },
-                  { mode: "proxy" as ReportingMode, icon: Users, label: "Proxy", desc: "Report for someone" },
+                  { mode: "self" as ReportingMode, icon: User, label: t("submit.details.self"), desc: t("submit.details.selfDesc") },
+                  { mode: "anonymous" as ReportingMode, icon: EyeOff, label: t("submit.details.anon"), desc: t("submit.details.anonDesc") },
+                  { mode: "proxy" as ReportingMode, icon: Users, label: t("submit.details.proxy"), desc: t("submit.details.proxyDesc") },
                 ].map((opt) => (
                   <button
                     key={opt.mode}
@@ -566,35 +564,35 @@ export default function SubmitPage() {
                 <Card variant="outline" padding="md" className="mb-6">
                   <div className="flex items-center gap-2 text-accent">
                     <EyeOff size={18} />
-                    <p className="text-sm font-medium">Your identity will be completely hidden</p>
+                    <p className="text-sm font-medium">{t("submit.details.anonTitle")}</p>
                   </div>
                   <p className="text-xs text-text-muted mt-1">
-                    Only the complaint ID and PIN will be generated. No personal information is stored.
+                    {t("submit.details.anonInfo")}
                   </p>
                 </Card>
               )}
 
               {reportingMode === "proxy" && (
                 <Card variant="outline" padding="md" className="mb-6 space-y-3">
-                  <p className="text-sm font-medium text-text-primary mb-2">Proxy Reporter Details</p>
+                  <p className="text-sm font-medium text-text-primary mb-2">{t("submit.details.proxyTitle")}</p>
                   <Input
                     inputSize="lg"
-                    label="Your Name"
-                    placeholder="Name of the person filing"
+                    label={t("submit.details.proxyName")}
+                    placeholder={t("submit.details.proxyNamePh")}
                     value={proxyDetails.name}
                     onChange={(e) => setProxyDetails({ ...proxyDetails, name: e.target.value })}
                   />
                   <Input
                     inputSize="lg"
-                    label="Relationship"
-                    placeholder="e.g. NGO volunteer, family member"
+                    label={t("submit.details.proxyRel")}
+                    placeholder={t("submit.details.proxyRelPh")}
                     value={proxyDetails.relationship}
                     onChange={(e) => setProxyDetails({ ...proxyDetails, relationship: e.target.value })}
                   />
                   <Input
                     inputSize="lg"
-                    label="Organization (Optional)"
-                    placeholder="e.g. Local NGO name"
+                    label={t("submit.details.proxyOrg")}
+                    placeholder={t("submit.details.proxyOrgPh")}
                     value={proxyDetails.organization || ""}
                     onChange={(e) => setProxyDetails({ ...proxyDetails, organization: e.target.value })}
                   />
@@ -604,20 +602,20 @@ export default function SubmitPage() {
               <Card variant="outline" padding="md" className="mb-6 space-y-3">
                 <div className="flex items-center justify-between mb-2">
                   <p className="text-sm font-medium text-text-primary flex items-center gap-2">
-                    <MapPin size={18} className="text-accent" /> Incident Location
+                    <MapPin size={18} className="text-accent" /> {t("submit.details.locationTitle")}
                   </p>
                   {reportingMode === "anonymous" && (
-                    <Badge variant="warning" size="sm">Privacy Protected</Badge>
+                    <Badge variant="warning" size="sm">{t("submit.details.privacyBadge")}</Badge>
                   )}
                 </div>
                 <p className="text-xs text-text-secondary mb-3">
                   {reportingMode === "anonymous" 
-                    ? "Providing the location helps authorities find the issue. Your identity remains 100% hidden."
-                    : "Please provide the exact address or landmark where the issue is located."}
+                    ? t("submit.details.locationAnonHint")
+                    : t("submit.details.locationHint")}
                 </p>
                 <Input
                   inputSize="lg"
-                  placeholder="Enter address, ward, or landmark..."
+                  placeholder={t("submit.details.locationPh")}
                   value={locationData}
                   onChange={(e) => setLocationData(e.target.value)}
                   icon={<Search size={16} />}
@@ -626,10 +624,10 @@ export default function SubmitPage() {
 
               <div className="mt-8 flex justify-between">
                 <Button variant="ghost" size="lg" onClick={goBack} icon={<ArrowLeft size={18} />}>
-                  Back
+                  {t("submit.btn.back")}
                 </Button>
                 <Button size="lg" onClick={goNext} iconRight={<ArrowRight size={18} />}>
-                  Continue
+                  {t("submit.btn.continue")}
                 </Button>
               </div>
             </motion.div>
@@ -646,36 +644,40 @@ export default function SubmitPage() {
               exit={{ opacity: 0, x: -20 }}
               transition={{ duration: 0.3 }}
             >
-              <h2 className="text-lg font-semibold mb-6 text-center">Review & Submit</h2>
+              <h2 className="text-lg font-semibold mb-6 text-center">{t("submit.review.title")}</h2>
 
               <Card variant="glass" padding="lg" className="space-y-4">
                 <div>
-                  <p className="text-xs text-text-muted uppercase tracking-wide">Your Complaint</p>
+                  <p className="text-xs text-text-muted uppercase tracking-wide">{t("submit.review.complaint")}</p>
                   <p className="text-text-primary mt-1 leading-relaxed">{complaintText}</p>
                 </div>
 
                 <div className="flex items-center gap-4">
                   <div>
-                    <p className="text-xs text-text-muted uppercase tracking-wide">Category</p>
+                    <p className="text-xs text-text-muted uppercase tracking-wide">{t("submit.review.category")}</p>
                     <Badge variant="accent" size="md" className="mt-1">
-                      {CATEGORIES.find((c) => c.id === selectedCategory)?.label || "Other"}
+                      {selectedCategory ? t(`cat.${selectedCategory}`) : t("cat.other")}
                     </Badge>
                   </div>
                   <div>
-                    <p className="text-xs text-text-muted uppercase tracking-wide">Reporting As</p>
+                    <p className="text-xs text-text-muted uppercase tracking-wide">{t("submit.review.reportingAs")}</p>
                     <Badge
                       variant={reportingMode === "anonymous" ? "warning" : "default"}
                       size="md"
                       className="mt-1"
                     >
-                      {reportingMode === "anonymous" ? "🔒 Anonymous" : reportingMode === "proxy" ? `Proxy: ${proxyDetails.name}` : "Self"}
+                      {reportingMode === "anonymous"
+                        ? t("submit.review.anonBadge")
+                        : reportingMode === "proxy"
+                          ? t("submit.review.proxyBadge", { name: proxyDetails.name })
+                          : t("submit.details.self")}
                     </Badge>
                   </div>
                 </div>
 
                 {reportingMode === "proxy" && proxyDetails.organization && (
                   <div>
-                    <p className="text-xs text-text-muted">Organization: {proxyDetails.organization}</p>
+                    <p className="text-xs text-text-muted">{t("submit.review.org", { org: proxyDetails.organization })}</p>
                   </div>
                 )}
 
@@ -686,8 +688,8 @@ export default function SubmitPage() {
                   <div className="flex items-start gap-2">
                     <AlertCircle size={16} className="text-warning mt-0.5 shrink-0" />
                     <p className="text-sm text-text-secondary">
-                      You are not logged in. Your complaint will be submitted anonymously.{" "}
-                      <a href="/login" className="text-accent font-medium hover:underline">Log in</a> for a personalized experience.
+                      {t("submit.review.notLoggedIn")}{" "}
+                      <a href="/login" className="text-accent font-medium hover:underline">{t("submit.review.loginLink")}</a> {t("submit.review.loginSuffix")}
                     </p>
                   </div>
                 </div>
@@ -704,9 +706,9 @@ export default function SubmitPage() {
                 <div className="flex items-start gap-2">
                   <ShieldAlert size={18} className="text-accent mt-0.5 shrink-0" />
                   <div>
-                    <p className="text-sm font-medium text-accent">After submission</p>
+                    <p className="text-sm font-medium text-accent">{t("submit.review.afterTitle")}</p>
                     <p className="text-xs text-text-secondary mt-1">
-                      You will receive a Complaint ID and PIN. Save them to track your complaint later. Your complaint will be processed by AI and routed to the appropriate authority.
+                      {t("submit.review.afterDesc")}
                     </p>
                   </div>
                 </div>
@@ -714,7 +716,7 @@ export default function SubmitPage() {
 
               <div className="mt-8 flex justify-between">
                 <Button variant="ghost" size="lg" onClick={goBack} icon={<ArrowLeft size={18} />}>
-                  Back
+                  {t("submit.btn.back")}
                 </Button>
                 <Button
                   size="lg"
@@ -723,7 +725,7 @@ export default function SubmitPage() {
                   onClick={handleSubmit}
                   icon={<Send size={18} />}
                 >
-                  Submit Complaint
+                  {t("submit.btn.submit")}
                 </Button>
               </div>
             </motion.div>

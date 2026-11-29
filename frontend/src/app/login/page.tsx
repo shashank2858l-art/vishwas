@@ -11,10 +11,12 @@ import { Input } from "@/components/ui/Input";
 import { Badge } from "@/components/ui/Badge";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { authService } from "@/services/authService";
+import { useI18n } from "@/lib/i18n/I18nContext";
 
 export default function LoginPage() {
   const router = useRouter();
   const { login } = useAuth();
+  const { t } = useI18n();
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -49,7 +51,7 @@ export default function LoginPage() {
         router.push("/");
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Login failed");
+      setError(err instanceof Error ? err.message : t("auth.login.failed"));
     } finally {
       setIsLoading(false);
     }
@@ -69,10 +71,10 @@ export default function LoginPage() {
             <ShieldCheck size={32} className="text-accent" />
           </div>
           <h1 className="font-display text-3xl font-bold text-text-primary mb-2">
-            Welcome Back
+            {t("auth.login.welcome")}
           </h1>
           <p className="text-text-secondary">
-            Sign in to your VISHWAS account
+            {t("auth.login.subtitle")}
           </p>
         </div>
 
@@ -87,7 +89,7 @@ export default function LoginPage() {
                 : "bg-bg-surface text-text-secondary hover:bg-bg-hover"
             }`}
           >
-            Citizen Login
+            {t("auth.login.citizenTab")}
           </button>
           <button
             type="button"
@@ -98,7 +100,7 @@ export default function LoginPage() {
                 : "bg-bg-surface text-text-secondary hover:bg-bg-hover"
             }`}
           >
-            Admin Login
+            {t("auth.login.adminTab")}
           </button>
         </div>
 
@@ -135,7 +137,7 @@ export default function LoginPage() {
                       if (error) throw error;
                       // The page will redirect to Google here
                     } catch (err) {
-                      setError("Failed to initiate Google Auth: " + (err instanceof Error ? err.message : String(err)));
+                      setError(t("auth.login.googleFailed", { message: err instanceof Error ? err.message : String(err) }));
                       setIsLoading(false);
                     }
                   }}
@@ -147,12 +149,12 @@ export default function LoginPage() {
                     <path fill="#4CAF50" d="M24 44c5.166 0 9.86-1.977 13.409-5.192l-6.19-5.238C29.211 35.091 26.715 36 24 36c-5.202 0-9.619-3.317-11.283-7.946l-6.522 5.025C9.505 39.556 16.227 44 24 44z"/>
                     <path fill="#1976D2" d="M43.611 20.083H42V20H24v8h11.303c-.792 2.237-2.231 4.166-4.087 5.571c.001-.001.002-.001.003-.002l6.19 5.238C36.971 39.205 44 34 44 24c0-1.341-.238-2.65-.611-3.917z"/>
                   </svg>
-                  Continue with Google
+                  {t("auth.login.googleBtn")}
                 </button>
 
                 <div className="flex items-center gap-4 my-6">
                   <div className="h-px bg-border flex-1"></div>
-                  <span className="text-xs text-text-muted font-medium uppercase tracking-wider">Or login with email</span>
+                  <span className="text-xs text-text-muted font-medium uppercase tracking-wider">{t("auth.login.orEmail")}</span>
                   <div className="h-px bg-border flex-1"></div>
                 </div>
               </>
@@ -160,9 +162,9 @@ export default function LoginPage() {
 
             <Input
               inputSize="lg"
-              label="Email"
+              label={t("auth.login.emailLabel")}
               type="email"
-              placeholder="you@example.com"
+              placeholder={t("auth.login.emailPlaceholder")}
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               icon={<Mail size={18} />}
@@ -172,7 +174,7 @@ export default function LoginPage() {
             <div className="relative">
               <Input
                 inputSize="lg"
-                label="Password"
+                label={t("auth.login.passwordLabel")}
                 type={showPassword ? "text" : "password"}
                 placeholder="••••••••"
                 value={password}
@@ -182,7 +184,7 @@ export default function LoginPage() {
               />
               <button
                 type="button"
-                aria-label={showPassword ? "Hide password" : "Show password"}
+                aria-label={showPassword ? t("auth.login.hidePass") : t("auth.login.showPass")}
                 onClick={() => setShowPassword(!showPassword)}
                 className="absolute right-3 top-9 p-1 text-text-muted hover:text-text-primary transition-colors"
               >
@@ -192,7 +194,7 @@ export default function LoginPage() {
 
             {isAdminMode && (
               <Badge variant="warning" size="sm" className="w-full justify-center py-2 text-center">
-                Step 1: Password · Step 2: Front Face Verification (or Recovery Code)
+                {t("auth.login.adminStepHint")}
               </Badge>
             )}
 
@@ -204,7 +206,7 @@ export default function LoginPage() {
               icon={<LogIn size={20} />}
               className="w-full"
             >
-              {isAdminMode ? "Sign in as Admin" : "Sign In"}
+              {isAdminMode ? t("auth.login.signInAdminBtn") : t("auth.login.signInBtn")}
             </Button>
           </form>
         </Card>
@@ -213,17 +215,17 @@ export default function LoginPage() {
         {!isAdminMode && (
           <div className="text-center mt-6">
             <p className="text-sm text-text-secondary">
-              Don&apos;t have an account?{" "}
+              {t("auth.login.noAccount")}{" "}
               <Link href="/register" className="text-accent font-semibold hover:underline">
-                Create one
+                {t("auth.login.createOne")}
               </Link>
             </p>
             <p className="text-xs text-text-muted mt-2">
-              You can also{" "}
+              {t("auth.login.anonPrefix")}{" "}
               <Link href="/submit" className="text-accent hover:underline">
-                submit anonymously
+                {t("auth.login.anonLink")}
               </Link>{" "}
-              without logging in.
+              {t("auth.login.anonSuffix")}
             </p>
           </div>
         )}

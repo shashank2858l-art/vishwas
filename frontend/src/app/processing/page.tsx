@@ -34,12 +34,12 @@ import { useI18n } from "@/lib/i18n/I18nContext";
    ============================================ */
 
 const processingSteps = [
-  { id: "spam", label: "Scanning for spam & abuse...", icon: ShieldAlert, duration: 700 },
-  { id: "authenticity", label: "Verifying authenticity...", icon: Shield, duration: 600 },
-  { id: "category", label: "Classifying category & priority...", icon: ScanSearch, duration: 700 },
-  { id: "routing", label: "Routing to department...", icon: Building2, duration: 600 },
-  { id: "done", label: "AI Moderation Complete", icon: CheckCircle2, duration: 0 },
-];
+  { id: "spam", i18nKey: "process.step.spam", icon: ShieldAlert, duration: 700 },
+  { id: "authenticity", i18nKey: "process.step.auth", icon: Shield, duration: 600 },
+  { id: "category", i18nKey: "process.step.cat", icon: ScanSearch, duration: 700 },
+  { id: "routing", i18nKey: "process.step.route", icon: Building2, duration: 600 },
+  { id: "done", i18nKey: "process.step.done", icon: CheckCircle2, duration: 0 },
+] as const;
 
 function ProcessingContent() {
   const searchParams = useSearchParams();
@@ -140,7 +140,7 @@ function ProcessingContent() {
       <div className="min-h-screen flex items-center justify-center">
         <div className="flex flex-col items-center gap-3">
           <div className="w-8 h-8 border-2 border-accent border-t-transparent rounded-full animate-spin" />
-          <p className="text-text-muted">Loading complaint...</p>
+          <p className="text-text-muted">{t("process.loading")}</p>
         </div>
       </div>
     );
@@ -151,11 +151,11 @@ function ProcessingContent() {
 
   // Determine decision display — default to pending if AI hasn't decided yet
   const aiDec = complaint.aiDecision || (complaint.status === 'verified' ? 'auto_publish' : 'pending_review');
-  const decisionConfig: Record<string, { label: string; color: string; icon: any; desc: string }> = {
-    auto_publish: { label: "Auto Published", color: "bg-success/10 text-success border-success/30", icon: CheckCircle2, desc: "Your complaint has been verified and published to the community feed." },
-    pending_review: { label: "Pending Admin Review", color: "bg-warning/10 text-warning border-warning/30", icon: AlertTriangle, desc: "Your complaint is being reviewed. It will be published once verified." },
-    rejected: { label: "Rejected — Not a Civic Issue", color: "bg-danger/10 text-danger border-danger/30", icon: XCircle, desc: complaint.aiRejectionReason || "Your submission does not describe a valid civic grievance. Please revise and resubmit with a clear description of the problem." },
-    duplicate: { label: "Duplicate Issue", color: "bg-warning/10 text-warning border-warning/30", icon: AlertTriangle, desc: "This seems to be a duplicate of an existing complaint. It will be reviewed by admins." },
+  const decisionConfig: Record<string, { label: string; color: string; icon: React.ElementType; desc: string }> = {
+    auto_publish: { label: t("process.dec.autoPublish"), color: "bg-success/10 text-success border-success/30", icon: CheckCircle2, desc: t("process.dec.autoPublishDesc") },
+    pending_review: { label: t("process.dec.pending"), color: "bg-warning/10 text-warning border-warning/30", icon: AlertTriangle, desc: t("process.dec.pendingDesc") },
+    rejected: { label: t("process.dec.rejected"), color: "bg-danger/10 text-danger border-danger/30", icon: XCircle, desc: complaint.aiRejectionReason || t("process.dec.rejectedDesc") },
+    duplicate: { label: t("process.dec.duplicate"), color: "bg-warning/10 text-warning border-warning/30", icon: AlertTriangle, desc: t("process.dec.duplicateDesc") },
   };
   const decision = decisionConfig[aiDec] || decisionConfig.pending_review;
   const DecisionIcon = decision.icon;
@@ -170,10 +170,10 @@ function ProcessingContent() {
           className="text-center mb-10"
         >
           <h1 className="font-display text-2xl sm:text-3xl font-bold mb-2">
-            {isComplete ? t("process.success") : "AI Moderation in Progress"}
+            {isComplete ? t("process.success") : t("process.inProgress")}
           </h1>
           <p className="text-text-secondary">
-            {isComplete ? "Your complaint has been analyzed by our AI engine" : "Intelligent moderation is analyzing your report..."}
+            {isComplete ? t("process.doneSubtitle") : t("process.analyzingSubtitle")}
           </p>
         </motion.div>
 
@@ -212,7 +212,7 @@ function ProcessingContent() {
                       isDone ? "text-accent" : isActive ? "text-text-primary" : "text-text-muted"
                     }`}
                   >
-                    {step.label}
+                    {t(step.i18nKey)}
                   </span>
                   {isDone && <CheckCircle2 size={16} className="text-accent ml-auto" />}
                 </motion.div>
@@ -256,20 +256,20 @@ function ProcessingContent() {
                   <Card variant="solid" padding="lg" className="mb-4 border border-danger/20">
                     <h3 className="font-semibold mb-3 flex items-center gap-2 text-danger">
                       <XCircle size={20} />
-                      Why was this rejected?
+                      {t("process.rejected.why")}
                     </h3>
                     <p className="text-sm text-text-secondary leading-relaxed mb-4">
-                      {complaint.summary || complaint.aiRejectionReason || "Your submission did not contain a valid civic grievance."}
+                      {complaint.summary || complaint.aiRejectionReason || t("process.rejected.defaultReason")}
                     </p>
                     <div className="p-3 rounded-xl bg-bg-primary border border-border">
-                      <p className="text-xs text-text-muted uppercase tracking-wide mb-1">Your submission</p>
+                      <p className="text-xs text-text-muted uppercase tracking-wide mb-1">{t("process.rejected.submission")}</p>
                       <p className="text-sm text-text-primary italic">&ldquo;{complaint.rawText}&rdquo;</p>
                     </div>
                   </Card>
 
                   <Card variant="outline" padding="md" className="mb-4 border-accent/20">
                     <p className="text-sm text-text-secondary">
-                      💡 <strong>Tips for a valid complaint:</strong> Describe a real civic problem (water, roads, sanitation, safety, etc.), include your location, and explain how it affects people.
+                      {t("process.rejected.tips")}
                     </p>
                   </Card>
 
@@ -280,7 +280,7 @@ function ProcessingContent() {
                     onClick={() => router.push("/submit")}
                     iconRight={<ArrowRight size={18} />}
                   >
-                    Revise &amp; Resubmit
+                    {t("process.rejected.resubmit")}
                   </Button>
                 </>
               )}
@@ -293,7 +293,7 @@ function ProcessingContent() {
                     <div className="flex items-center justify-between mb-4">
                       <div className="flex items-center gap-2">
                         <Shield size={20} className="text-accent" />
-                        <span className="font-semibold text-text-primary">Your Complaint Credentials</span>
+                        <span className="font-semibold text-text-primary">{t("process.creds.title")}</span>
                       </div>
                       <Button
                         variant="ghost"
@@ -301,21 +301,21 @@ function ProcessingContent() {
                         icon={<Copy size={14} />}
                         onClick={handleCopy}
                       >
-                        {copied ? "Copied!" : "Copy"}
+                        {copied ? t("common.copiedExcl") : t("common.copy")}
                       </Button>
                     </div>
                     <div className="grid grid-cols-2 gap-4">
                       <div className="p-3 rounded-xl bg-bg-primary border border-border">
-                        <p className="text-xs text-text-muted uppercase tracking-wide">Complaint ID</p>
+                        <p className="text-xs text-text-muted uppercase tracking-wide">{t("process.creds.id")}</p>
                         <p className="font-mono text-lg font-bold text-accent mt-1">{complaint.id}</p>
                       </div>
                       <div className="p-3 rounded-xl bg-bg-primary border border-border">
-                        <p className="text-xs text-text-muted uppercase tracking-wide">PIN</p>
+                        <p className="text-xs text-text-muted uppercase tracking-wide">{t("process.creds.pin")}</p>
                         <p className="font-mono text-lg font-bold text-warning mt-1">{complaint.pin}</p>
                       </div>
                     </div>
                     <p className="text-xs text-text-muted mt-3">
-                      ⚠️ Save these credentials. You need them to track your complaint.
+                      {t("process.creds.warning")}
                     </p>
                   </Card>
 
@@ -323,15 +323,15 @@ function ProcessingContent() {
                   <Card variant="solid" padding="lg" className="mb-4">
                     <h3 className="font-semibold mb-4 flex items-center gap-2">
                       <Brain size={20} className="text-accent" />
-                      AI Intelligence Report
+                      {t("process.ai.title")}
                     </h3>
                     <div className="space-y-3">
                       <div className="flex flex-wrap items-center gap-2">
                         <Badge variant={priorityConfig.id === "critical" ? "danger" : priorityConfig.id === "high" ? "warning" : "accent"} size="md" pulse={priorityConfig.id === "critical"}>
-                          {priorityConfig.label} Priority
+                          {t("process.ai.prioritySuffix", { priority: t(`priority.${priorityConfig.id}`) })}
                         </Badge>
                         <Badge variant="default" size="md">
-                          {categoryConfig?.label || complaint.category}
+                          {categoryConfig ? t(`cat.${categoryConfig.id}`) : complaint.category}
                         </Badge>
                         {complaint.department && (
                           <Badge variant="outline" size="md">
@@ -344,7 +344,7 @@ function ProcessingContent() {
                       <div className="grid grid-cols-2 gap-3 mt-3">
                         <div className="p-3 rounded-xl bg-bg-primary border border-border">
                           <div className="flex justify-between items-center mb-1">
-                            <p className="text-xs text-text-muted uppercase">Authenticity</p>
+                            <p className="text-xs text-text-muted uppercase">{t("process.ai.authenticity")}</p>
                             <span className="text-sm font-bold text-accent">{complaint.authenticityScore ?? complaint.genuinenessScore}%</span>
                           </div>
                           <div className="w-full h-1.5 bg-bg-elevated rounded-full overflow-hidden">
@@ -353,7 +353,7 @@ function ProcessingContent() {
                         </div>
                         <div className="p-3 rounded-xl bg-bg-primary border border-border">
                           <div className="flex justify-between items-center mb-1">
-                            <p className="text-xs text-text-muted uppercase">Urgency</p>
+                            <p className="text-xs text-text-muted uppercase">{t("process.ai.urgency")}</p>
                             <span className="text-sm font-bold text-warning">{Math.round((complaint.aiConfidence || 0) * 100)}/100</span>
                           </div>
                           <div className="w-full h-1.5 bg-bg-elevated rounded-full overflow-hidden">
@@ -365,16 +365,16 @@ function ProcessingContent() {
                       {complaint.isPublicSafetyRisk && (
                         <div className="p-3 rounded-xl bg-danger/10 border border-danger/30 flex items-center gap-2">
                           <Zap size={18} className="text-danger shrink-0" />
-                          <p className="text-sm font-medium text-danger">⚡ Public Safety Risk Detected — Emergency services alerted</p>
+                          <p className="text-sm font-medium text-danger">{t("process.ai.safetyRisk")}</p>
                         </div>
                       )}
 
                       {complaint.location && (
-                        <p className="text-sm text-text-secondary">📍 Location: {complaint.location}</p>
+                        <p className="text-sm text-text-secondary">{t("process.ai.location", { location: complaint.location })}</p>
                       )}
                       {complaint.summary && (
                         <div className="p-3 rounded-xl bg-bg-primary border border-border">
-                          <p className="text-xs text-text-muted uppercase tracking-wide mb-1">AI Summary</p>
+                          <p className="text-xs text-text-muted uppercase tracking-wide mb-1">{t("process.ai.summary")}</p>
                           <p className="text-sm text-text-primary leading-relaxed">{complaint.summary}</p>
                         </div>
                       )}
@@ -406,7 +406,7 @@ function ProcessingContent() {
                         onClick={() => router.push("/community")}
                         iconRight={<ArrowRight size={18} />}
                       >
-                        View in Community
+                        {t("process.btn.community")}
                       </Button>
                     )}
                     <Button
@@ -415,7 +415,7 @@ function ProcessingContent() {
                       className="flex-1"
                       onClick={() => router.push("/submit")}
                     >
-                      File Another
+                      {t("process.btn.another")}
                     </Button>
                   </div>
                 </>
@@ -428,9 +428,14 @@ function ProcessingContent() {
   );
 }
 
+function ProcessingFallback() {
+  const { t } = useI18n();
+  return <div className="min-h-screen flex items-center justify-center"><p className="text-text-muted">{t("common.loading")}</p></div>;
+}
+
 export default function ProcessingPage() {
   return (
-    <Suspense fallback={<div className="min-h-screen flex items-center justify-center"><p className="text-text-muted">Loading...</p></div>}>
+    <Suspense fallback={<ProcessingFallback />}>
       <ProcessingContent />
     </Suspense>
   );

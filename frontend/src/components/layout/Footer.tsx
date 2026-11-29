@@ -23,7 +23,7 @@ export function Footer() {
                   animationName: "fadeInLeft",
                 }}
               >
-                <h3 className="f-title f_600 t_color f_size_18">{APP_NAME} Platform</h3>
+                <h3 className="f-title f_600 t_color f_size_18">{t("footer.platform", { app: APP_NAME })}</h3>
                 <p>{t("footer.desc")}</p>
                 <form
                   action="#"

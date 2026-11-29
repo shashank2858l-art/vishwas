@@ -2,294 +2,249 @@
 
 import React, {
   createContext,
-  useContext,
-  useState,
-  useEffect,
   useCallback,
-  useRef,
+  useContext,
+  useEffect,
+  useMemo,
+  useSyncExternalStore,
 } from "react";
-import { translations, LanguageCode } from "./translations";
+import {
+  getLocaleMeta,
+  isValidLanguageCode,
+  LanguageCode,
+  TextDirection,
+  TranslationKey,
+  translations,
+} from "./translations";
+import {
+  formatDate as formatLocalizedDate,
+  formatDateTime as formatLocalizedDateTime,
+  formatTime as formatLocalizedTime,
+} from "../utils";
 
-type I18nContextType = {
+export const LANG_STORAGE_KEY = "vishwas_lang";
+
+export type TranslationParams = Record<string, string | number>;
+export type KeyInput = TranslationKey | (string & {});
+
+interface I18nContextType {
   language: LanguageCode;
+  bcp47: string;
+  dir: TextDirection;
   setLanguage: (lang: LanguageCode) => void;
-  t: (key: string) => string;
-};
+  t: (key: KeyInput, params?: TranslationParams) => string;
+  tp: (singularKey: KeyInput, pluralKey: KeyInput, count: number, params?: TranslationParams) => string;
+  formatDate: (dateString: string) => string;
+  formatTime: (dateString: string) => string;
+  formatDateTime: (dateString: string) => string;
+  formatNumber: (value: number, options?: Intl.NumberFormatOptions) => string;
+  formatCurrency: (amount: number, currency?: string) => string;
+  formatRelativeTime: (dateString: string) => string;
+}
 
 const I18nContext = createContext<I18nContextType | undefined>(undefined);
+const warnedMissingKeys = new Set<string>();
+const languageListeners = new Set<() => void>();
+let inMemoryLanguage: LanguageCode | null = null;
 
-const autoTranslateCache = new Map<string, string>();
-const pendingTranslations = new Set<string>();
-const originalTextNodes = new WeakMap<Text, string>();
-const originalPlaceholders = new WeakMap<Element, string>();
-
-const SKIP_TAGS = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "CODE", "PRE", "SVG", "TEXTAREA"]);
-
-function shouldSkipText(text: string): boolean {
-  const trimmed = text.trim();
-  if (trimmed.length < 2) return true;
-  // Skip pure numbers, punctuation, currency amounts, URLs, or complaint codes.
-  if (/^[\d\s.,:%+\-₹$€£/•✓✕→←()[\]]+$/.test(trimmed)) return true;
-  if (/^(https?:\/\/|GRV-)/i.test(trimmed)) return true;
-  return false;
-}
-
-function isSkippableElement(el: Element | null): boolean {
-  let curr: Element | null = el;
-  while (curr) {
-    if (SKIP_TAGS.has(curr.tagName)) return true;
-    if (curr.hasAttribute("data-no-translate")) return true;
-    if (curr.classList?.contains("font-mono")) return true;
-    curr = curr.parentElement;
-  }
-  return false;
-}
-
-function loadCachedLang(lang: LanguageCode) {
-  if (typeof window === "undefined" || lang === "en") return;
+function readStoredLanguage(): LanguageCode {
+  if (typeof window === "undefined") return "en";
   try {
-    const raw = sessionStorage.getItem(`vishwas_tr_${lang}`);
-    if (!raw) return;
-    const entries = JSON.parse(raw) as Record<string, string>;
-    for (const [k, v] of Object.entries(entries)) {
-      autoTranslateCache.set(`${lang}:${k}`, v);
-    }
+    const saved = window.localStorage.getItem(LANG_STORAGE_KEY);
+    if (isValidLanguageCode(saved)) return saved;
   } catch {
-    // Ignore storage read errors
+    // Ignore storage access errors
   }
+  return inMemoryLanguage ?? "en";
 }
 
-function saveCachedLang(lang: LanguageCode) {
-  if (typeof window === "undefined" || lang === "en") return;
-  try {
-    const prefix = `${lang}:`;
-    const obj: Record<string, string> = {};
-    for (const [k, v] of autoTranslateCache.entries()) {
-      if (k.startsWith(prefix)) {
-        obj[k.slice(prefix.length)] = v;
-      }
-    }
-    sessionStorage.setItem(`vishwas_tr_${lang}`, JSON.stringify(obj));
-  } catch {
-    // Ignore storage quota errors
+function getLanguageSnapshot(): LanguageCode {
+  return readStoredLanguage();
+}
+
+function getServerLanguageSnapshot(): LanguageCode {
+  return "en";
+}
+
+function subscribeLanguage(callback: () => void): () => void {
+  languageListeners.add(callback);
+  if (typeof window === "undefined") {
+    return () => {
+      languageListeners.delete(callback);
+    };
   }
+  const handleStorage = (event: StorageEvent) => {
+    if (event.key === LANG_STORAGE_KEY) {
+      inMemoryLanguage = isValidLanguageCode(event.newValue) ? event.newValue : null;
+      callback();
+    }
+  };
+  window.addEventListener("storage", handleStorage);
+  return () => {
+    languageListeners.delete(callback);
+    window.removeEventListener("storage", handleStorage);
+  };
+}
+
+function writeStoredLanguage(lang: LanguageCode): void {
+  inMemoryLanguage = lang;
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.setItem(LANG_STORAGE_KEY, lang);
+    } catch {
+      // Ignore storage quota or private-browsing security errors
+    }
+  }
+  languageListeners.forEach((listener) => listener());
+}
+
+function interpolate(template: string, params?: TranslationParams): string {
+  if (!params) return template;
+  return template.replace(/\{(\w+)\}/g, (match, token) => {
+    const value = params[token];
+    return value !== undefined && value !== null ? String(value) : match;
+  });
 }
 
 export function I18nProvider({ children }: { children: React.ReactNode }) {
-  const [language, setLanguageState] = useState<LanguageCode>("en");
-  const [, setTranslationVersion] = useState(0);
-  const batchQueueRef = useRef<string[]>([]);
-  const batchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const languageRef = useRef<LanguageCode>("en");
-  const isApplyingDomRef = useRef(false);
-
-  useEffect(() => {
-    const saved = localStorage.getItem("vishwas_lang") as LanguageCode;
-    if (saved && translations[saved]) {
-      loadCachedLang(saved);
-      languageRef.current = saved;
-      const timer = setTimeout(() => setLanguageState(saved), 0);
-      return () => clearTimeout(timer);
-    }
-  }, []);
-
-  const setLanguage = (lang: LanguageCode) => {
-    loadCachedLang(lang);
-    languageRef.current = lang;
-    setLanguageState(lang);
-    localStorage.setItem("vishwas_lang", lang);
-    if (typeof document !== "undefined") {
-      document.documentElement.lang = lang;
-    }
-  };
-
-  const applyDomRef = useRef<(lang: LanguageCode) => void>(() => {});
-
-  const processBatch = useCallback(async () => {
-    const targetLang = languageRef.current;
-    const batch = [...new Set(batchQueueRef.current)];
-    batchQueueRef.current = [];
-    if (batch.length === 0 || targetLang === "en") return;
-
-    const chunkSize = 80;
-    try {
-      for (let i = 0; i < batch.length; i += chunkSize) {
-        const chunk = batch.slice(i, i + chunkSize);
-        const res = await fetch("/api/translate", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ texts: chunk, to: targetLang }),
-        });
-        if (!res.ok) continue;
-        const data = (await res.json()) as { translations?: string[] };
-        const results = data.translations || [];
-        results.forEach((translated, idx) => {
-          const original = chunk[idx];
-          const cacheKey = `${targetLang}:${original}`;
-          pendingTranslations.delete(cacheKey);
-          if (translated) {
-            autoTranslateCache.set(cacheKey, translated);
-          }
-        });
-      }
-      saveCachedLang(targetLang);
-      if (languageRef.current === targetLang) {
-        applyDomRef.current(targetLang);
-        setTranslationVersion((v) => v + 1);
-      }
-    } catch {
-      batch.forEach((text) => pendingTranslations.delete(`${targetLang}:${text}`));
-    }
-  }, []);
-
-  const applyDomTranslations = useCallback((lang: LanguageCode) => {
-    if (typeof document === "undefined" || !document.body) return;
-    isApplyingDomRef.current = true;
-    const missing = new Set<string>();
-
-    try {
-      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-      let node = walker.nextNode() as Text | null;
-      while (node) {
-        const parent = node.parentElement;
-        if (parent && !isSkippableElement(parent)) {
-          const current = node.nodeValue || "";
-          if (!originalTextNodes.has(node) && !shouldSkipText(current)) {
-            originalTextNodes.set(node, current);
-          }
-          const original = originalTextNodes.get(node);
-          if (original) {
-            if (lang === "en") {
-              if (current !== original) node.nodeValue = original;
-            } else {
-              const trimmed = original.trim();
-              const translated = autoTranslateCache.get(`${lang}:${trimmed}`);
-              if (translated) {
-                const leading = original.match(/^\s*/)?.[0] || "";
-                const trailing = original.match(/\s*$/)?.[0] || "";
-                const nextValue = `${leading}${translated}${trailing}`;
-                if (current !== nextValue) node.nodeValue = nextValue;
-              } else {
-                missing.add(trimmed);
-              }
-            }
-          }
-        }
-        node = walker.nextNode() as Text | null;
-      }
-
-      const inputs = document.body.querySelectorAll("input[placeholder], textarea[placeholder]");
-      inputs.forEach((el) => {
-        if (isSkippableElement(el)) return;
-        const placeholder = el.getAttribute("placeholder") || "";
-        if (!originalPlaceholders.has(el) && !shouldSkipText(placeholder)) {
-          originalPlaceholders.set(el, placeholder);
-        }
-        const original = originalPlaceholders.get(el);
-        if (!original) return;
-        if (lang === "en") {
-          if (placeholder !== original) el.setAttribute("placeholder", original);
-        } else {
-          const trimmed = original.trim();
-          const translated = autoTranslateCache.get(`${lang}:${trimmed}`);
-          if (translated) {
-            if (placeholder !== translated) el.setAttribute("placeholder", translated);
-          } else {
-            missing.add(trimmed);
-          }
-        }
-      });
-    } finally {
-      isApplyingDomRef.current = false;
-    }
-
-    if (lang !== "en" && missing.size > 0) {
-      const toFetch = Array.from(missing).filter(
-        (text) => !pendingTranslations.has(`${lang}:${text}`)
-      );
-      if (toFetch.length > 0) {
-        toFetch.forEach((text) => {
-          pendingTranslations.add(`${lang}:${text}`);
-          batchQueueRef.current.push(text);
-        });
-        if (batchTimerRef.current) clearTimeout(batchTimerRef.current);
-        batchTimerRef.current = setTimeout(() => {
-          void processBatch();
-        }, 80);
-      }
-    }
-  }, [processBatch]);
-
-  useEffect(() => {
-    applyDomRef.current = applyDomTranslations;
-  }, [applyDomTranslations]);
-
-  useEffect(() => {
-    if (typeof document === "undefined" || !document.body) return;
-    document.documentElement.lang = language;
-    const runTimer = setTimeout(() => applyDomTranslations(language), 40);
-
-    if (language === "en") {
-      return () => clearTimeout(runTimer);
-    }
-
-    let mutateTimer: ReturnType<typeof setTimeout> | null = null;
-    const observer = new MutationObserver(() => {
-      if (isApplyingDomRef.current) return;
-      if (mutateTimer) clearTimeout(mutateTimer);
-      mutateTimer = setTimeout(() => applyDomTranslations(languageRef.current), 120);
-    });
-
-    observer.observe(document.body, { childList: true, subtree: true });
-
-    return () => {
-      clearTimeout(runTimer);
-      if (mutateTimer) clearTimeout(mutateTimer);
-      observer.disconnect();
-    };
-  }, [language, applyDomTranslations]);
-
-  const queueTranslation = useCallback(
-    (englishText: string) => {
-      const cacheKey = `${language}:${englishText}`;
-      if (autoTranslateCache.has(cacheKey) || pendingTranslations.has(cacheKey)) {
-        return;
-      }
-      pendingTranslations.add(cacheKey);
-      batchQueueRef.current.push(englishText);
-      if (batchTimerRef.current) clearTimeout(batchTimerRef.current);
-      batchTimerRef.current = setTimeout(() => {
-        void processBatch();
-      }, 80);
-    },
-    [language, processBatch]
+  const language = useSyncExternalStore(
+    subscribeLanguage,
+    getLanguageSnapshot,
+    getServerLanguageSnapshot
   );
+
+  const meta = useMemo(() => getLocaleMeta(language), [language]);
+
+  // Keep <html lang="..."> and <html dir="..."> synchronized with active locale
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    document.documentElement.lang = meta.code;
+    document.documentElement.dir = meta.dir;
+  }, [meta.code, meta.dir]);
+
+  const setLanguage = useCallback((lang: LanguageCode) => {
+    if (!isValidLanguageCode(lang)) return;
+    writeStoredLanguage(lang);
+  }, []);
 
   const t = useCallback(
-    (key: string): string => {
-      const localizedValue = translations[language]?.[key];
-      const englishValue = translations["en"]?.[key] || key;
+    (key: KeyInput, params?: TranslationParams): string => {
+      const dict = translations[language] as Record<string, string>;
+      const fallbackDict = translations.en as Record<string, string>;
 
-      if (language === "en") return englishValue;
-      if (localizedValue && localizedValue !== englishValue) {
-        return localizedValue;
+      const localized = dict[key];
+      const english = fallbackDict[key];
+
+      if (!localized && !english && process.env.NODE_ENV !== "production") {
+        const warnId = `${language}:${key}`;
+        if (!warnedMissingKeys.has(warnId)) {
+          warnedMissingKeys.add(warnId);
+          console.warn(`[i18n] Missing translation key "${key}" for locale "${language}"`);
+        }
+      } else if (!localized && process.env.NODE_ENV !== "production") {
+        const warnId = `${language}:${key}`;
+        if (!warnedMissingKeys.has(warnId)) {
+          warnedMissingKeys.add(warnId);
+          console.warn(`[i18n] Missing "${key}" in locale "${language}", falling back to English`);
+        }
       }
 
-      const cacheKey = `${language}:${englishValue}`;
-      const cached = autoTranslateCache.get(cacheKey);
-      if (cached) return cached;
-
-      queueTranslation(englishValue);
-      return englishValue;
+      const resolved = localized ?? english ?? key;
+      return interpolate(resolved, params);
     },
-    [language, queueTranslation]
+    [language]
   );
 
-  return (
-    <I18nContext.Provider value={{ language, setLanguage, t }}>
-      {children}
-    </I18nContext.Provider>
+  const tp = useCallback(
+    (
+      singularKey: KeyInput,
+      pluralKey: KeyInput,
+      count: number,
+      params?: TranslationParams
+    ): string => {
+      const key = count === 1 ? singularKey : pluralKey;
+      return t(key, { count, ...params });
+    },
+    [t]
   );
+
+  const formatDate = useCallback(
+    (dateString: string) => formatLocalizedDate(dateString, meta.bcp47),
+    [meta.bcp47]
+  );
+
+  const formatTime = useCallback(
+    (dateString: string) => formatLocalizedTime(dateString, meta.bcp47),
+    [meta.bcp47]
+  );
+
+  const formatDateTime = useCallback(
+    (dateString: string) => formatLocalizedDateTime(dateString, meta.bcp47),
+    [meta.bcp47]
+  );
+
+  const formatNumber = useCallback(
+    (value: number, options?: Intl.NumberFormatOptions) =>
+      new Intl.NumberFormat(meta.bcp47, options).format(value),
+    [meta.bcp47]
+  );
+
+  const formatCurrency = useCallback(
+    (amount: number, currency = "INR") =>
+      new Intl.NumberFormat(meta.bcp47, {
+        style: "currency",
+        currency,
+        maximumFractionDigits: 0,
+      }).format(amount),
+    [meta.bcp47]
+  );
+
+  const formatRelativeTime = useCallback(
+    (dateString: string) => {
+      const date = new Date(dateString);
+      if (Number.isNaN(date.getTime())) return dateString;
+      const seconds = Math.floor((Date.now() - date.getTime()) / 1000);
+      if (seconds < 60) return t("time.justNow");
+      if (seconds < 3600) return t("time.minsAgo", { count: Math.floor(seconds / 60) });
+      if (seconds < 86400) return t("time.hoursAgo", { count: Math.floor(seconds / 3600) });
+      if (seconds < 604800) return t("time.daysAgo", { count: Math.floor(seconds / 86400) });
+      return formatLocalizedDate(dateString, meta.bcp47);
+    },
+    [meta.bcp47, t]
+  );
+
+  const value = useMemo<I18nContextType>(
+    () => ({
+      language,
+      bcp47: meta.bcp47,
+      dir: meta.dir,
+      setLanguage,
+      t,
+      tp,
+      formatDate,
+      formatTime,
+      formatDateTime,
+      formatNumber,
+      formatCurrency,
+      formatRelativeTime,
+    }),
+    [
+      language,
+      meta.bcp47,
+      meta.dir,
+      setLanguage,
+      t,
+      tp,
+      formatDate,
+      formatTime,
+      formatDateTime,
+      formatNumber,
+      formatCurrency,
+      formatRelativeTime,
+    ]
+  );
+
+  return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
 }
 
 export function useI18n() {

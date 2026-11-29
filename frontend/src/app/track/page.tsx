@@ -31,8 +31,8 @@ import { Timeline, type TimelineStep } from "@/components/ui/Timeline";
 import { complaintService } from "@/services/complaintService";
 import { communityService } from "@/services/communityService";
 import { mapApiComplaintToFrontend } from "@/lib/apiTransformers";
-import { formatDateTime, getPriorityConfig, getEscalationLevel } from "@/lib/utils";
-import { CATEGORIES, ESCALATION_LABELS } from "@/lib/constants";
+import { getPriorityConfig, getEscalationLevel } from "@/lib/utils";
+import { CATEGORIES } from "@/lib/constants";
 import type { Complaint, ComplaintStatus } from "@/lib/types";
 import { useI18n } from "@/lib/i18n/I18nContext";
 
@@ -64,7 +64,7 @@ function TrackingContent() {
   const [isSearching, setIsSearching] = useState(false);
   const [isVoting, setIsVoting] = useState(false);
   const [voteNotice, setVoteNotice] = useState("");
-  const { t } = useI18n();
+  const { t, formatDateTime } = useI18n();
 
   const getSafetySignals = (category: string) => {
     switch (category) {
@@ -72,26 +72,26 @@ function TrackingContent() {
       case "abuse":
       case "safety":
         return {
-          level: "High Risk",
+          level: t("track.risk.high"),
           color: "text-danger bg-danger/10 border-danger/20",
           icon: <Siren size={14} className="text-danger" />,
-          signals: ["Potential immediate threat", "Crowd risk detected", "Low lighting reported"]
+          signals: [t("track.signal.threat"), t("track.signal.crowd"), t("track.signal.lighting")]
         };
       case "roads":
       case "water":
       case "sanitation":
         return {
-          level: "Medium Risk",
+          level: t("track.risk.medium"),
           color: "text-warning bg-warning/10 border-warning/20",
           icon: <AlertTriangle size={14} className="text-warning" />,
-          signals: ["Physical hazard", "Infrastructure failure"]
+          signals: [t("track.signal.hazard"), t("track.signal.infra")]
         };
       default:
         return {
-          level: "Low Risk",
+          level: t("track.risk.low"),
           color: "text-success bg-success/10 border-success/20",
           icon: <ShieldCheck size={14} className="text-success" />,
-          signals: ["Standard civic issue"]
+          signals: [t("track.signal.standard")]
         };
     }
   };
@@ -120,10 +120,10 @@ function TrackingContent() {
         if (p && !mapped.pin) mapped.pin = p;
         setComplaint(mapped);
       } else {
-        setError("No complaint found. Check your ID and PIN.");
+        setError(t("track.notFound"));
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to track complaint.");
+      setError(err instanceof Error ? err.message : t("track.failed"));
       setComplaint(null);
     } finally {
       setIsSearching(false);
@@ -132,7 +132,7 @@ function TrackingContent() {
 
   const handleSearch = () => {
     if (!complaintId.trim()) {
-      setError("Please enter a Complaint ID");
+      setError(t("track.enterId"));
       return;
     }
     handleSearchWithParams(complaintId.trim(), pin.trim());
@@ -149,7 +149,7 @@ function TrackingContent() {
       setVoteNotice(
         err instanceof Error
           ? err.message
-          : "Sign in to vote, or you may have already voted on this complaint."
+          : t("track.voteError")
       );
     } finally {
       setIsVoting(false);
@@ -178,13 +178,13 @@ function TrackingContent() {
     ];
 
     const statusLabels: Record<ComplaintStatus, string> = {
-      submitted: "Complaint Submitted",
-      verified: "Community Verified",
-      assigned: "Assigned to Official",
-      under_review: "Under Review",
-      action_taken: "Action Taken",
-      resolved: "Resolved",
-      rejected: "Rejected",
+      submitted: t("track.tl.submitted"),
+      verified: t("track.tl.verified"),
+      assigned: t("track.tl.assigned"),
+      under_review: t("track.tl.under_review"),
+      action_taken: t("track.tl.action_taken"),
+      resolved: t("track.tl.resolved"),
+      rejected: t("track.tl.rejected"),
     };
 
     const currentIndex = allStatuses.indexOf(c.status);
@@ -197,7 +197,7 @@ function TrackingContent() {
       let description = timelineEvent?.note || undefined;
       // Make Assigned stage clearly visible
       if (status === "assigned" && c.assignedOfficer) {
-        const assignedText = `Assigned to ${c.assignedOfficer} (${c.assignedDepartment})`;
+        const assignedText = t("track.tl.assignedTo", { officer: c.assignedOfficer, dept: c.assignedDepartment || "" });
         description = description ? `${assignedText}. ${description}` : assignedText;
       }
 
@@ -219,8 +219,8 @@ function TrackingContent() {
       // Insert right after current active step
       steps.splice(currentIndex + 1, 0, {
         id: "escalated",
-        label: "Notice Sent / Escalated",
-        description: `Formal notice issued due to ${daysSince} days of inaction. Escalated to ${ESCALATION_LABELS[escLvl - 1]}.`,
+        label: t("track.tl.escalated"),
+        description: t("track.tl.escDesc", { days: daysSince, target: t(`escalation.level${escLvl}`) }),
         timestamp: formatDateTime(new Date().toISOString()),
         icon: <Megaphone size={16} />,
         status: "active",
@@ -255,7 +255,7 @@ function TrackingContent() {
             <div className="flex-1">
               <Input
                 inputSize="lg"
-                placeholder="Complaint ID (e.g. NV-2026-XK92R)"
+                placeholder={t("track.inputPh")}
                 value={complaintId}
                 onChange={(e) => setComplaintId(e.target.value.toUpperCase())}
                 icon={<Search size={18} />}
@@ -264,7 +264,7 @@ function TrackingContent() {
             </div>
             <Input
               inputSize="lg"
-              placeholder="6-digit PIN"
+              placeholder={t("track.pinPh")}
               value={pin}
               onChange={(e) => setPin(e.target.value)}
               type="password"
@@ -272,7 +272,7 @@ function TrackingContent() {
               className="w-full sm:w-36"
             />
             <Button size="lg" onClick={handleSearch} loading={isSearching} icon={<Search size={18} />}>
-              Track
+              {t("track.btnShort")}
             </Button>
           </div>
           {error && (
@@ -295,12 +295,12 @@ function TrackingContent() {
                 <div>
                   <p className="font-mono text-sm text-text-muted">{complaint.id}</p>
                   <h2 className="text-lg font-semibold mt-1">
-                    {categoryConfig?.label || complaint.category} Complaint
+                    {t("track.complaintSuffix", { category: categoryConfig ? t(`cat.${categoryConfig.id}`) : complaint.category })}
                   </h2>
                 </div>
                 <div className="flex items-center gap-2">
                   <Badge variant="outline" size="md" className="border-accent text-accent gap-1">
-                    <ShieldCheck size={14} /> Anonymous Protected
+                    <ShieldCheck size={14} /> {t("track.anonProtected")}
                   </Badge>
                   {priorityConfig && (
                     <Badge
@@ -314,7 +314,7 @@ function TrackingContent() {
                       size="md"
                       pulse={priorityConfig.id === "critical"}
                     >
-                      {priorityConfig.label}
+                      {t(`priority.${priorityConfig.id}`)}
                     </Badge>
                   )}
                 </div>
@@ -330,7 +330,7 @@ function TrackingContent() {
               <div className="mt-4 p-4 rounded-xl bg-bg-primary border border-border">
                 <div className="flex items-center justify-between mb-3">
                   <span className="text-sm font-semibold flex items-center gap-2">
-                    <Activity size={16} className="text-text-muted" /> Safety Signals
+                    <Activity size={16} className="text-text-muted" /> {t("track.safetySignals")}
                   </span>
                   <Badge variant="outline" size="sm" className={getSafetySignals(complaint.category).color + " gap-1"}>
                     {getSafetySignals(complaint.category).icon} {getSafetySignals(complaint.category).level}
@@ -347,11 +347,11 @@ function TrackingContent() {
 
               <div className="flex items-center gap-4 mt-4 text-xs text-text-muted">
                 <span className="flex items-center gap-1">
-                  <Clock size={12} /> Filed: {formatDateTime(complaint.createdAt)}
+                  <Clock size={12} /> {t("track.filed", { date: formatDateTime(complaint.createdAt) })}
                 </span>
                 {complaint.affectedPeople && (
                   <span className="flex items-center gap-1">
-                    <TrendingUp size={12} /> {complaint.affectedPeople} affected
+                    <TrendingUp size={12} /> {t("track.affected", { count: complaint.affectedPeople })}
                   </span>
                 )}
               </div>
@@ -370,13 +370,13 @@ function TrackingContent() {
                     </div>
                     <div className="flex-1">
                       <p className="font-bold text-lg mb-1">
-                        Unresolved Issue: Escalation Level {escalationLevel}
+                        {t("track.escTitle", { level: escalationLevel })}
                       </p>
                       <p className="text-sm font-medium opacity-90">
                         {(() => {
                           const days = Math.floor((new Date().getTime() - new Date(complaint.createdAt).getTime()) / (1000 * 3600 * 24));
-                          return `No action taken for ${days} days.`;
-                        })()} This issue has been escalated to {ESCALATION_LABELS[escalationLevel - 1]}.
+                          return t("track.escDesc", { days, target: t(`escalation.level${escalationLevel}`) });
+                        })()}
                       </p>
                     </div>
                   </div>
@@ -389,19 +389,19 @@ function TrackingContent() {
               <div className="flex items-center justify-between mb-4">
                 <h3 className="font-semibold flex items-center gap-2">
                   <UserCheck size={18} className="text-accent" />
-                  Responsible Authority
+                  {t("track.authorityTitle")}
                 </h3>
                 <Badge variant="outline" size="sm" className="bg-bg-elevated text-text-secondary border-border">
-                  {complaint.status.replace('_', ' ').toUpperCase()}
+                  {t(`status.${complaint.status}`)}
                 </Badge>
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div className="p-3 rounded-xl bg-bg-primary border border-border">
-                  <p className="text-xs text-text-muted mb-1 uppercase tracking-wider font-semibold">Department</p>
+                  <p className="text-xs text-text-muted mb-1 uppercase tracking-wider font-semibold">{t("track.department")}</p>
                   <p className="font-medium text-sm text-text-primary">{complaint.assignedDepartment}</p>
                 </div>
                 <div className="p-3 rounded-xl bg-bg-primary border border-border">
-                  <p className="text-xs text-text-muted mb-1 uppercase tracking-wider font-semibold">Assigned Officer</p>
+                  <p className="text-xs text-text-muted mb-1 uppercase tracking-wider font-semibold">{t("track.assignedOfficer")}</p>
                   <p className="font-medium text-sm text-text-primary">{complaint.assignedOfficer}</p>
                 </div>
               </div>
@@ -412,10 +412,10 @@ function TrackingContent() {
               <div className="flex items-center justify-between mb-6">
                 <h3 className="font-semibold flex items-center gap-2">
                   <Clock size={18} className="text-accent" />
-                  Complaint Timeline
+                  {t("track.timelineTitle")}
                 </h3>
                 <Badge variant="outline" size="sm" className="border-success/30 text-success gap-1 bg-success/5">
-                  <ShieldCheck size={12} /> Secure History
+                  <ShieldCheck size={12} /> {t("track.secureHistory")}
                 </Badge>
               </div>
               <Timeline steps={buildTimelineSteps(complaint)} />
@@ -426,10 +426,10 @@ function TrackingContent() {
               <Card variant="solid" padding="lg">
                 <div className="flex items-center justify-between mb-4">
                   <h3 className="font-semibold flex items-center gap-2">
-                    Proof of Action
+                    {t("track.proofTitle")}
                   </h3>
                   <Badge variant="success" size="sm" className="gap-1">
-                    <CheckCircle2 size={12} /> Proof Verified
+                    <CheckCircle2 size={12} /> {t("track.proofVerified")}
                   </Badge>
                 </div>
                 <div className="space-y-3">
@@ -443,14 +443,14 @@ function TrackingContent() {
                           variant={proof.type === "after" ? "success" : "default"}
                           size="sm"
                         >
-                          {proof.type === "before" ? "📸 Before" : proof.type === "after" ? "✅ After" : "📝 Note"}
+                          {proof.type === "before" ? t("track.proof.before") : proof.type === "after" ? t("track.proof.after") : t("track.proof.note")}
                         </Badge>
                         <span className="text-xs text-text-muted">
                           {formatDateTime(proof.uploadedAt)}
                         </span>
                       </div>
                       <p className="text-sm text-text-primary">{proof.note}</p>
-                      <p className="text-xs text-text-muted mt-1">By: {proof.uploadedBy}</p>
+                      <p className="text-xs text-text-muted mt-1">{t("common.by")} {proof.uploadedBy}</p>
                     </div>
                   ))}
                 </div>
@@ -466,11 +466,11 @@ function TrackingContent() {
                   <div className="flex items-center justify-between mb-3">
                     <div className="flex items-center gap-2">
                       <ShieldAlert size={18} className="text-accent" />
-                      <span className="text-sm font-medium">Credibility Score</span>
+                      <span className="text-sm font-medium">{t("track.credibility")}</span>
                     </div>
                     {complaint.validatorEndorsements > 0 && (
                       <Badge variant="success" size="sm" className="gap-1 animate-pulse">
-                        <CheckCircle2 size={12} /> Trusted Validator
+                        <CheckCircle2 size={12} /> {t("track.trustedValidator")}
                       </Badge>
                     )}
                   </div>
@@ -484,7 +484,7 @@ function TrackingContent() {
                           <span className="font-display text-4xl font-bold text-accent">
                             {calculatedScore}%
                           </span>
-                          <span className="text-sm text-text-secondary mb-1">Confidence</span>
+                          <span className="text-sm text-text-secondary mb-1">{t("track.confidence")}</span>
                         </div>
                         <div className="h-2 bg-bg-elevated rounded-full overflow-hidden">
                           <motion.div 
@@ -498,7 +498,7 @@ function TrackingContent() {
                     );
                   })()}
                   <p className="text-xs text-text-muted mt-2">
-                    Score based on validator endorsements and community consensus.
+                    {t("track.credDesc")}
                   </p>
                 </div>
 
@@ -510,14 +510,14 @@ function TrackingContent() {
                   <div>
                     <div className="flex items-center gap-2 mb-2">
                       <TrendingUp size={18} className="text-text-primary" />
-                      <span className="text-sm font-medium">Community Consensus</span>
+                      <span className="text-sm font-medium">{t("track.consensus")}</span>
                     </div>
                     <div className="flex items-center gap-4 text-sm mb-4">
                       <span className="flex items-center gap-1.5 text-text-secondary">
-                        <Users size={16} /> {complaint.communityVotes} citizens affected
+                        <Users size={16} /> {t("track.citizensAffected", { count: complaint.communityVotes })}
                       </span>
                       <span className="flex items-center gap-1.5 text-text-secondary">
-                        <CheckCircle2 size={16} className="text-success" /> {complaint.validatorEndorsements} validators
+                        <CheckCircle2 size={16} className="text-success" /> {t("track.validatorsCount", { count: complaint.validatorEndorsements })}
                       </span>
                     </div>
                   </div>
@@ -534,7 +534,7 @@ function TrackingContent() {
                     loading={isVoting}
                     onClick={handleVote}
                   >
-                    I also face this issue
+                    {t("track.voteBtn")}
                   </Button>
                 </div>
 
@@ -550,13 +550,13 @@ function TrackingContent() {
                       <HeartHandshake size={24} />
                     </div>
                     <div className="flex-1">
-                      <h3 className="font-bold text-lg mb-1">Community Support Layer</h3>
+                      <h3 className="font-bold text-lg mb-1">{t("track.supportTitle")}</h3>
                       <p className="text-sm text-text-secondary mb-4 leading-relaxed">
-                        This issue remains unresolved by official channels. Citizens and verified NGOs can launch a transparent relief campaign while authorities remain accountable for the permanent fix.
+                        {t("track.supportDesc")}
                       </p>
                       <Link href="/support">
                         <Button variant="outline">
-                          Open Community Support Campaigns →
+                          {t("track.supportBtn")}
                         </Button>
                       </Link>
                     </div>
@@ -572,15 +572,15 @@ function TrackingContent() {
                   <div>
                     <h3 className="font-semibold text-lg flex items-center gap-2 mb-1">
                       <ShieldCheck size={20} className="text-success" />
-                      Marked as Resolved
+                      {t("track.resolvedTitle")}
                     </h3>
                     <p className="text-sm text-text-secondary">
-                      If this issue is not fixed on the ground, submit a follow-up report referencing <span className="font-mono text-text-primary">{complaint.id}</span>.
+                      {t("track.resolvedDesc", { id: complaint.id })}
                     </p>
                   </div>
                   <Link href="/submit">
                     <Button variant="outline" size="sm">
-                      Report Follow-up Issue
+                      {t("track.reportFollowup")}
                     </Button>
                   </Link>
                 </div>
@@ -593,9 +593,14 @@ function TrackingContent() {
   );
 }
 
+function TrackingFallback() {
+  const { t } = useI18n();
+  return <div className="min-h-screen flex items-center justify-center"><p className="text-text-muted">{t("common.loading")}</p></div>;
+}
+
 export default function TrackingPage() {
   return (
-    <Suspense fallback={<div className="min-h-screen flex items-center justify-center"><p className="text-text-muted">Loading...</p></div>}>
+    <Suspense fallback={<TrackingFallback />}>
       <TrackingContent />
     </Suspense>
   );

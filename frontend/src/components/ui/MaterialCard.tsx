@@ -4,9 +4,10 @@ import React, { useState } from "react";
 import { Menu, ArrowLeft, Star, Search, Share2, Info } from "lucide-react";
 import { cn } from "@/lib/utils";
 import Image from "next/image";
+import { useI18n } from "@/lib/i18n/I18nContext";
 
 // Dynamic VISHWAS palette using CSS variables for theme support
-const vishwasColors = { 
+const vishwasColors = {
   c50: "var(--color-bg-primary)",   // bg-surface
   c100: "var(--color-bg-surface)",  // bg-secondary
   c500: "var(--color-accent-hover)",  // moss green (hover)
@@ -21,21 +22,22 @@ interface MaterialCardProps {
 }
 
 export function MaterialCard({ title, subtitle, description, imageSrc }: MaterialCardProps) {
+  const { t } = useI18n();
   const [active, setActive] = useState(false);
   const colors = vishwasColors;
 
   return (
     <div className="relative w-full aspect-[4/5] sm:aspect-square mb-[6.6em]">
-      <article 
+      <article
         className="absolute inset-0 transition-all duration-300 shadow-sm"
         style={{ backgroundColor: active ? colors.c50 : "transparent" }}
       >
         {/* Title Ribbon */}
-        <h2 
+        <h2
           className={cn(
             "absolute left-0 w-full px-4 py-2.5 text-white z-10 transition-all duration-300 m-0 text-[1.4em] leading-[1.6em]"
           )}
-          style={{ 
+          style={{
             backgroundColor: colors.c500,
             top: active ? "0" : "calc(100% - 16px)",
             padding: active ? "10px 16px 10px 90px" : "10px 16px"
@@ -43,11 +45,11 @@ export function MaterialCard({ title, subtitle, description, imageSrc }: Materia
         >
           <span className="block font-medium">{title}</span>
           <strong className="font-normal text-[0.8em] flex items-center gap-1.5 mt-0.5 text-white/90">
-             <Star size={12} className="fill-current" /> {subtitle}
+            <Star size={12} className="fill-current" /> {subtitle}
           </strong>
 
           {/* Top Triangle */}
-          <div 
+          <div
             className="absolute left-0 top-[-16px] w-0 h-0 border-[8px] transition-all duration-300"
             style={{
               borderTopColor: "transparent",
@@ -56,9 +58,9 @@ export function MaterialCard({ title, subtitle, description, imageSrc }: Materia
               borderLeftColor: "transparent"
             }}
           />
-          
+
           {/* Bottom Triangle */}
-          <div 
+          <div
             className="absolute left-0 transition-all duration-300 w-0 h-0 border-[8px]"
             style={{
               top: "auto",
@@ -77,11 +79,11 @@ export function MaterialCard({ title, subtitle, description, imageSrc }: Materia
           active ? "pt-[5.6em]" : ""
         )}>
           {/* Image Container */}
-          <div 
+          <div
             className={cn(
               "absolute overflow-hidden transition-all duration-300 z-10 bg-black/10",
-              active 
-                ? "rounded-full left-0 top-[12px] w-[60px] h-[60px] z-20" 
+              active
+                ? "rounded-full left-0 top-[12px] w-[60px] h-[60px] z-20"
                 : "left-0 top-0 w-full h-full z-[3]"
             )}
           >
@@ -95,7 +97,7 @@ export function MaterialCard({ title, subtitle, description, imageSrc }: Materia
           </div>
 
           {/* Description */}
-          <div 
+          <div
             className={cn(
               "absolute right-[30px] left-[30px] bottom-[54px] overflow-hidden transition-all duration-1000",
               active ? "opacity-100 pt-[5.6em] top-[50px]" : "opacity-0 top-full"
@@ -106,8 +108,9 @@ export function MaterialCard({ title, subtitle, description, imageSrc }: Materia
         </div>
 
         {/* Action Button */}
-        <button 
+        <button
           onClick={() => setActive(!active)}
+          suppressHydrationWarning
           className="absolute w-[54px] h-[54px] rounded-full border-[5px] text-white flex items-center justify-center z-20 transition-all duration-300 outline-none shadow-lg"
           style={{
             right: "16px",
@@ -120,7 +123,7 @@ export function MaterialCard({ title, subtitle, description, imageSrc }: Materia
         </button>
 
         {/* Footer */}
-        <div 
+        <div
           className="overflow-hidden transition-all duration-300 absolute left-4 right-0"
           style={{
             height: active ? "82px" : "0",
@@ -131,22 +134,22 @@ export function MaterialCard({ title, subtitle, description, imageSrc }: Materia
             overflow: active ? "visible" : "hidden"
           }}
         >
-          <h4 
+          <h4
             className="absolute left-[30px] m-0 font-bold text-base transition-all duration-1000"
             style={{
               top: active ? "-32px" : "200px",
               color: colors.c900
             }}
           >
-            Discover More
+            {t("principles.discover")}
           </h4>
           <div className="flex gap-2 relative">
             {[Search, Share2, Info].map((SocIcon, i) => (
-              <a 
-                key={i} 
-                href="#" 
+              <a
+                key={i}
+                href="#"
                 className="relative w-[48px] h-[48px] flex items-center justify-center text-white no-underline transition-all rounded-full hover:scale-110"
-                style={{ 
+                style={{
                   top: active ? "0" : "200px",
                   transitionDuration: `${0.5 + i * 0.1}s`,
                   backgroundColor: colors.c900

@@ -7,10 +7,12 @@ import { Badge } from "@/components/ui/Badge";
 import { FundraiserFeed } from "@/components/support/FundraiserFeed";
 import { CreateFundraiserForm } from "@/components/support/CreateFundraiserForm";
 import { CharityFundFeed } from "@/components/support/CharityFundFeed";
+import { useI18n } from "@/lib/i18n/I18nContext";
 
 type Tab = "explore" | "create" | "charity";
 
 export default function SupportPage() {
+  const { t } = useI18n();
   const [activeTab, setActiveTab] = useState<Tab>("explore");
 
   return (
@@ -22,13 +24,13 @@ export default function SupportPage() {
           className="text-center mb-10"
         >
           <Badge variant="accent" size="sm" className="mb-4">
-            <Heart size={14} className="mr-1" /> Community Support
+            <Heart size={14} className="mr-1" /> {t("support.badge")}
           </Badge>
           <h1 className="font-display text-4xl md:text-5xl font-bold text-text-primary mb-4">
-            Stand Together. Help Each Other.
+            {t("support.title")}
           </h1>
           <p className="text-lg text-text-secondary max-w-2xl mx-auto">
-            Directly fund citizens in need of urgent medical operations, loan relief, or education. Your contributions change lives.
+            {t("support.subtitle")}
           </p>
         </motion.div>
 
@@ -37,36 +39,33 @@ export default function SupportPage() {
           <div className="bg-bg-surface p-1.5 rounded-2xl inline-flex shadow-sm border border-border">
             <button
               onClick={() => setActiveTab("explore")}
-              className={`flex items-center gap-2 px-6 py-2.5 rounded-xl font-medium transition-all ${
-                activeTab === "explore"
+              className={`flex items-center gap-2 px-6 py-2.5 rounded-xl font-medium transition-all ${activeTab === "explore"
                   ? "bg-bg-elevated text-accent shadow-sm border border-border/50"
                   : "text-text-secondary hover:text-text-primary hover:bg-bg-elevated"
-              }`}
+                }`}
             >
               <Search size={18} />
-              Explore Causes
+              {t("support.tab.explore")}
             </button>
             <button
               onClick={() => setActiveTab("charity")}
-              className={`flex items-center gap-2 px-6 py-2.5 rounded-xl font-medium transition-all ${
-                activeTab === "charity"
+              className={`flex items-center gap-2 px-6 py-2.5 rounded-xl font-medium transition-all ${activeTab === "charity"
                   ? "bg-bg-elevated text-accent shadow-sm border border-border/50"
                   : "text-text-secondary hover:text-text-primary hover:bg-bg-elevated"
-              }`}
+                }`}
             >
               <Heart size={18} />
-              Charity Funds
+              {t("support.tab.charity")}
             </button>
             <button
               onClick={() => setActiveTab("create")}
-              className={`flex items-center gap-2 px-6 py-2.5 rounded-xl font-medium transition-all ${
-                activeTab === "create"
+              className={`flex items-center gap-2 px-6 py-2.5 rounded-xl font-medium transition-all ${activeTab === "create"
                   ? "bg-bg-elevated text-accent shadow-sm border border-border/50"
                   : "text-text-secondary hover:text-text-primary hover:bg-bg-elevated"
-              }`}
+                }`}
             >
               <PlusCircle size={18} />
-              Start a Fundraiser
+              {t("support.tab.create")}
             </button>
           </div>
         </div>
@@ -84,7 +83,7 @@ export default function SupportPage() {
               >
                 <div className="mb-6 max-w-4xl mx-auto flex items-center gap-2 text-sm text-text-secondary bg-success/10 text-success px-4 py-3 rounded-xl">
                   <ShieldCheck size={18} className="shrink-0" />
-                  <p>All funds transfer directly to the beneficiary&apos;s UPI ID. VISHWAS takes 0% platform fee.</p>
+                  <p>{t("support.upiNotice")}</p>
                 </div>
                 <FundraiserFeed onCreateClick={() => setActiveTab("create")} />
               </motion.div>
@@ -100,7 +99,7 @@ export default function SupportPage() {
               >
                 <div className="mb-6 max-w-4xl mx-auto flex items-center gap-2 text-sm text-text-secondary bg-accent/10 text-accent px-4 py-3 rounded-xl">
                   <ShieldCheck size={18} className="shrink-0" />
-                  <p>Verified NGO and charity campaigns created on VISHWAS.</p>
+                  <p>{t("support.charityNotice")}</p>
                 </div>
                 <CharityFundFeed onCreateClick={() => setActiveTab("create")} />
               </motion.div>

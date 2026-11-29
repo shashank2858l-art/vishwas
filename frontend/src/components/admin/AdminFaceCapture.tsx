@@ -23,24 +23,7 @@ import { Card } from "@/components/ui/Card";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { ApiError } from "@/services/api";
 import { authService, type FaceChallenge } from "@/services/authService";
-
-const prompts = {
-  center: "Look straight at the camera inside the oval, then click Capture Straight.",
-  left: "Turn your head slightly to your left and hold still, then click Capture Left.",
-  right: "Turn your head slightly to your right and hold still, then click Capture Right.",
-};
-
-const directionBadges = {
-  center: "Straight",
-  left: "Turn Left",
-  right: "Turn Right",
-};
-
-const captureButtonLabels = {
-  center: "Capture Straight",
-  left: "Capture Left",
-  right: "Capture Right",
-};
+import { useI18n } from "@/lib/i18n/I18nContext";
 
 function clearPendingLogin() {
   sessionStorage.removeItem("vishwas_temp_token");
@@ -48,6 +31,30 @@ function clearPendingLogin() {
 }
 
 export function AdminFaceCapture({ purpose }: { purpose: "enroll" | "verify" | "replace" }) {
+  const { t } = useI18n();
+  const tRef = useRef(t);
+  useEffect(() => {
+    tRef.current = t;
+  }, [t]);
+
+  const prompts = {
+    center: t("face.prompt.center"),
+    left: t("face.prompt.left"),
+    right: t("face.prompt.right"),
+  };
+
+  const directionBadges = {
+    center: t("face.dir.center"),
+    left: t("face.dir.left"),
+    right: t("face.dir.right"),
+  };
+
+  const captureButtonLabels = {
+    center: t("face.btn.center"),
+    left: t("face.btn.left"),
+    right: t("face.btn.right"),
+  };
+
   const enrolling = purpose !== "verify";
   const replacing = purpose === "replace";
   const router = useRouter();
@@ -91,12 +98,12 @@ export function AdminFaceCapture({ purpose }: { purpose: "enroll" | "verify" | "
 
   const pendingToken = useCallback(() => {
     const token = sessionStorage.getItem("vishwas_temp_token");
-    if (!token) throw new ApiError("Admin sign-in expired. Sign in again.", 401);
+    if (!token) throw new ApiError(tRef.current("face.expired"), 401);
     return token;
   }, []);
 
   const showError = useCallback((cause: unknown) => {
-    const message = cause instanceof Error ? cause.message : "Verification failed. Try again.";
+    const message = cause instanceof Error ? cause.message : tRef.current("face.failedDefault");
     setError(message);
     if (cause instanceof ApiError && cause.status === 401) {
       clearPendingLogin();
@@ -114,8 +121,8 @@ export function AdminFaceCapture({ purpose }: { purpose: "enroll" | "verify" | "
     setError("");
     setNotice(
       enrolling
-        ? "Camera ready. Align your face in the oval and click Capture Straight."
-        : "Camera ready. Look straight at the camera and click Verify Face."
+        ? tRef.current("face.readyEnroll")
+        : tRef.current("face.readyVerify")
     );
   }, [consent, enrolling, enrollmentCode, pendingToken, purpose]);
 
@@ -127,7 +134,7 @@ export function AdminFaceCapture({ purpose }: { purpose: "enroll" | "verify" | "
     try {
       pendingToken();
       if (!navigator.mediaDevices?.getUserMedia) {
-        throw new Error("Camera access is unavailable here. Open the app in Chrome or Edge using localhost or HTTPS.");
+        throw new Error(tRef.current("face.cameraUnavailable"));
       }
       let opened: MediaStream;
       try {
@@ -137,9 +144,9 @@ export function AdminFaceCapture({ purpose }: { purpose: "enroll" | "verify" | "
         });
       } catch (cause) {
         if (cause instanceof DOMException && cause.name === "NotFoundError") {
-          throw new Error("No camera found. Connect a camera or use a backup recovery code.");
+          throw new Error(tRef.current("face.noCamera"));
         }
-        throw new Error("Camera access failed. Check browser permissions or use a backup recovery code.");
+        throw new Error(tRef.current("face.cameraFailed"));
       }
       if (!mounted.current || !video.current) {
         opened.getTracks().forEach((track) => track.stop());
@@ -202,8 +209,8 @@ export function AdminFaceCapture({ purpose }: { purpose: "enroll" | "verify" | "
         luma += 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
       }
       const avg = luma / pixels;
-      if (avg < 38) setLightingHint("Too dark — add light facing your face before clicking Capture.");
-      else if (avg > 235) setLightingHint("Too much glare — reduce backlight before clicking Capture.");
+      if (avg < 38) setLightingHint("DARK");
+      else if (avg > 235) setLightingHint("GLARE");
       else setLightingHint("");
     }, 600);
     return () => clearInterval(timer);
@@ -220,7 +227,7 @@ export function AdminFaceCapture({ purpose }: { purpose: "enroll" | "verify" | "
       await authService.verifyAdminFaceCode(token, replacing ? "replace" : "enroll", enrollmentCode);
       if (!mounted.current) return;
       setCodeVerified(true);
-      setNotice("Code verified. Accept biometric consent and capture your 3 face poses.");
+      setNotice(t("face.codeVerifiedNotice"));
     } catch (cause) {
       showError(cause);
     } finally {
@@ -246,13 +253,13 @@ export function AdminFaceCapture({ purpose }: { purpose: "enroll" | "verify" | "
     const frame = video.current;
     const surface = canvas.current;
     if (!frame?.videoWidth || !frame.videoHeight || !surface) {
-      throw new Error("Wait for the camera preview before capturing.");
+      throw new Error(t("face.waitPreview"));
     }
     const scale = Math.min(1, 640 / Math.max(frame.videoWidth, frame.videoHeight));
     surface.width = Math.round(frame.videoWidth * scale);
     surface.height = Math.round(frame.videoHeight * scale);
     const context = surface.getContext("2d");
-    if (!context) throw new Error("Could not capture the camera image.");
+    if (!context) throw new Error(t("face.captureFailed"));
     context.drawImage(frame, 0, 0, surface.width, surface.height);
     const image = surface.toDataURL("image/jpeg", 0.82);
     surface.width = 0;
@@ -278,8 +285,12 @@ export function AdminFaceCapture({ purpose }: { purpose: "enroll" | "verify" | "
         const stepNum = next.step ?? 1;
         setNotice(
           next.direction
-            ? `Step ${stepNum} of ${next.totalSteps ?? 3} captured! ${prompts[next.direction]}`
-            : "Captured. Follow the next prompt."
+            ? t("face.stepCaptured", {
+                step: stepNum,
+                total: next.totalSteps ?? 3,
+                prompt: prompts[next.direction],
+              })
+            : t("face.nextPrompt")
         );
         return;
       }
@@ -288,12 +299,12 @@ export function AdminFaceCapture({ purpose }: { purpose: "enroll" | "verify" | "
         if (replacing) logout();
         sessionStorage.setItem("vishwas_temp_token", result.tempToken);
         sessionStorage.removeItem("vishwas_face_enroll");
-        setSuccess(replacing ? "Face replaced — verify your new face" : "Face registered");
+        setSuccess(replacing ? t("face.successReplaced") : t("face.successEnrolled"));
         redirect.current = setTimeout(() => router.replace("/admin/verify-face"), 1000);
       } else {
         await adminLoginStep2(token, next.challengeId);
         clearPendingLogin();
-        setSuccess("Identity confirmed");
+        setSuccess(t("face.successVerified"));
         redirect.current = setTimeout(() => router.replace("/admin"), 900);
       }
       stopCamera();
@@ -325,7 +336,7 @@ export function AdminFaceCapture({ purpose }: { purpose: "enroll" | "verify" | "
     setError("");
     try {
       await authService.emailAdminRecoveryCode(pendingToken());
-      setNotice("Check the admin inbox for your one-time recovery code.");
+      setNotice(tRef.current("face.emailRecoverySent"));
     } catch (cause) {
       showError(cause);
     } finally {
@@ -370,8 +381,8 @@ export function AdminFaceCapture({ purpose }: { purpose: "enroll" | "verify" | "
             <Camera size={36} className="mb-2 text-accent" />
             <p className="text-sm font-medium">
               {enrolling && !consent
-                ? "Accept biometric consent to enable the camera"
-                : "Click Start Camera to open the live preview"}
+                ? t("face.cameraConsentPrompt")
+                : t("face.cameraStartPrompt")}
             </p>
           </div>
         )}
@@ -383,14 +394,14 @@ export function AdminFaceCapture({ purpose }: { purpose: "enroll" | "verify" | "
         {cameraReady && challenge?.direction && !busy && !success && (
           <div className="absolute bottom-3 left-1/2 -translate-x-1/2 px-3.5 py-1.5 rounded-full bg-black/80 text-white text-xs font-medium flex items-center gap-2 pointer-events-none whitespace-nowrap">
             {challenge.direction === "left" && <ArrowLeft size={14} className="text-accent" />}
-            <span>{directionBadges[challenge.direction]} — hold steady & click</span>
+            <span>{t("face.holdSteady", { direction: directionBadges[challenge.direction] })}</span>
             {challenge.direction === "right" && <ArrowRight size={14} className="text-accent" />}
           </div>
         )}
         {busy && (
           <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/55 text-white">
             <Loader2 size={34} className="animate-spin text-accent" />
-            <p className="mt-2 text-sm">Checking…</p>
+            <p className="mt-2 text-sm">{t("face.checking")}</p>
           </div>
         )}
         {success && (
@@ -413,7 +424,7 @@ export function AdminFaceCapture({ purpose }: { purpose: "enroll" | "verify" | "
             router.replace("/login");
           }}
         >
-          Back
+          {t("common.back")}
         </Button>
         {!cameraReady && !success && (
           <Button
@@ -423,7 +434,7 @@ export function AdminFaceCapture({ purpose }: { purpose: "enroll" | "verify" | "
             onClick={() => { void startCamera(); }}
             disabled={busy || (enrolling && !consent)}
           >
-            Start Camera
+            {t("face.startCamera")}
           </Button>
         )}
         {cameraReady && !challenge && !success && (
@@ -434,7 +445,7 @@ export function AdminFaceCapture({ purpose }: { purpose: "enroll" | "verify" | "
             onClick={() => { void startChallenge(); }}
             disabled={busy || !validEnrollmentCode}
           >
-            {replacing ? "Begin Replacement" : enrolling ? "Begin Enrollment" : "Start Verification"}
+            {replacing ? t("face.beginReplace") : enrolling ? t("face.beginEnroll") : t("face.startVerify")}
           </Button>
         )}
         {challenge && !success && (
@@ -447,7 +458,7 @@ export function AdminFaceCapture({ purpose }: { purpose: "enroll" | "verify" | "
                 disabled={busy || !validEnrollmentCode}
                 onClick={() => { void startChallenge(); }}
               >
-                Restart
+                {t("face.restart")}
               </Button>
             )}
             <Button
@@ -458,18 +469,20 @@ export function AdminFaceCapture({ purpose }: { purpose: "enroll" | "verify" | "
               onClick={capture}
             >
               {challenge.completed
-                ? "Retry Registration"
+                ? t("face.retryReg")
                 : !enrolling
-                  ? "Verify Face"
+                  ? t("face.verifyBtn")
                   : challenge.direction
                     ? captureButtonLabels[challenge.direction]
-                    : "Capture Face"}
+                    : t("face.captureBtn")}
             </Button>
           </>
         )}
       </div>
     </div>
   );
+
+  const renderedLightingHint = lightingHint === "DARK" ? t("face.lightDark") : lightingHint === "GLARE" ? t("face.lightGlare") : lightingHint;
 
   return (
     <div className="min-h-[calc(100vh-4rem)] flex items-center justify-center py-6 px-4 bg-gradient-to-br from-bg-primary via-bg-primary to-bg-elevated">
@@ -484,20 +497,26 @@ export function AdminFaceCapture({ purpose }: { purpose: "enroll" | "verify" | "
           </div>
           <div>
             <h1 className="font-display text-xl sm:text-2xl font-bold text-text-primary leading-tight">
-              {useBackupCode ? "Admin Recovery" : replacing ? "Change Enrolled Face" : enrolling ? "Register Your Face" : "Admin Face Verification"}
+              {useBackupCode
+                ? t("face.title.recovery")
+                : replacing
+                  ? t("face.title.replace")
+                  : enrolling
+                    ? t("face.title.enroll")
+                    : t("face.title.verify")}
             </h1>
             <p className="text-text-secondary text-xs sm:text-sm">
               {useBackupCode
-                ? "Sign in with a one-time code"
+                ? t("face.sub.recovery")
                 : replacing
                 ? codeVerified
-                  ? "Step 2 of 2 — Capture 3 poses for your new face"
-                  : "Step 1 of 2 — Verify your 10-digit replacement code"
+                  ? t("face.sub.replace2")
+                  : t("face.sub.replace1")
                 : enrolling
                   ? codeVerified
-                    ? "Step 2 of 2 — Capture 3 poses for enrollment"
-                    : "Step 1 of 2 — Verify your 10-digit enrollment code"
-                  : "Step 2 of 2 — Single front-camera identity check"}
+                    ? t("face.sub.enroll2")
+                    : t("face.sub.enroll1")
+                  : t("face.sub.verify2")}
             </p>
           </div>
         </div>
@@ -506,19 +525,19 @@ export function AdminFaceCapture({ purpose }: { purpose: "enroll" | "verify" | "
           {enrolling && !codeVerified && !useBackupCode ? (
             <form onSubmit={verifyCodeStep} className="space-y-4">
               <Badge variant="accent" size="sm" className="w-full justify-center">
-                {replacing ? "Code verification required before changing face" : "Code verification required before enrollment"}
+                {replacing ? t("face.codeReqReplace") : t("face.codeReqEnroll")}
               </Badge>
 
               <label className="block text-sm text-text-secondary">
                 <span className="font-medium text-text-primary">
-                  {replacing ? "One-time replacement code" : "One-time enrollment code"}
+                  {replacing ? t("face.replaceCodeLabel") : t("face.enrollCodeLabel")}
                 </span>
                 <div className="relative mt-1.5">
                   <input
                     className="w-full rounded-xl border border-border bg-bg-surface p-3 pr-10 text-text-primary font-mono text-base tracking-widest focus:outline-none focus:border-accent"
                     type={showEnrollmentCode ? "text" : "password"}
                     inputMode="numeric"
-                    placeholder="Enter 10-digit code"
+                    placeholder={t("face.codePh")}
                     value={enrollmentCode}
                     onChange={(event) => {
                       setEnrollmentCode(event.target.value.replace(/[^0-9]/g, "").slice(0, 10));
@@ -532,7 +551,7 @@ export function AdminFaceCapture({ purpose }: { purpose: "enroll" | "verify" | "
                   <button
                     type="button"
                     onClick={() => setShowEnrollmentCode((visible) => !visible)}
-                    aria-label={showEnrollmentCode ? "Hide code" : "Show code"}
+                    aria-label={showEnrollmentCode ? t("auth.login.hidePass") : t("auth.login.showPass")}
                     className="absolute right-3 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-primary"
                   >
                     {showEnrollmentCode ? <EyeOff size={16} /> : <Eye size={16} />}
@@ -542,8 +561,8 @@ export function AdminFaceCapture({ purpose }: { purpose: "enroll" | "verify" | "
 
               <p className="text-xs text-text-muted">
                 {replacing
-                  ? "Enter the 10-digit replacement code generated in Admin Dashboard → Face Security (or CLI). Your initial enrollment code cannot be reused."
-                  : "Enter all 10 digits after ADMIN_FACE_ENROLLMENT_CODE= (including any leading zeros)."}
+                  ? t("face.replaceHint")
+                  : t("face.enrollHint")}
               </p>
 
               {error && (
@@ -568,7 +587,7 @@ export function AdminFaceCapture({ purpose }: { purpose: "enroll" | "verify" | "
                     }
                   }}
                 >
-                  Back
+                  {t("common.back")}
                 </Button>
                 <Button
                   type="submit"
@@ -578,12 +597,12 @@ export function AdminFaceCapture({ purpose }: { purpose: "enroll" | "verify" | "
                   disabled={!validEnrollmentCode || busy}
                   icon={<KeyRound size={18} />}
                 >
-                  Verify Code & Continue
+                  {t("face.verifyCodeBtn")}
                 </Button>
               </div>
               {!replacing && (
                 <button type="button" disabled={busy} onClick={openRecovery} className="text-xs text-text-muted hover:text-text-primary underline">
-                  Use backup recovery code
+                  {t("face.useBackup")}
                 </button>
               )}
             </form>
@@ -594,7 +613,7 @@ export function AdminFaceCapture({ purpose }: { purpose: "enroll" | "verify" | "
                 <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-green-500/10 border border-green-500/30 text-green-400 text-xs font-medium">
                   <span className="flex items-center gap-1.5">
                     <CheckCircle2 size={15} />
-                    10-digit code verified
+                    {t("face.codeVerified")}
                   </span>
                   {!challenge && !success && (
                     <button
@@ -609,7 +628,7 @@ export function AdminFaceCapture({ purpose }: { purpose: "enroll" | "verify" | "
                         setError("");
                       }}
                     >
-                      Change code
+                      {t("face.changeCode")}
                     </button>
                   )}
                 </div>
@@ -632,19 +651,19 @@ export function AdminFaceCapture({ purpose }: { purpose: "enroll" | "verify" | "
                     }}
                     disabled={busy || !!challenge}
                   />
-                  <span>I consent to storing my encrypted face template for admin sign-in.</span>
+                  <span>{t("face.consent")}</span>
                 </label>
 
                 {challenge && !success && totalSteps > 1 && (
-                  <div className="grid grid-cols-3 gap-2" aria-label="Face capture progress">
+                  <div className="grid grid-cols-3 gap-2">
                     {[0, 1, 2].map((index) => {
                       const isDone = completedSteps > index;
                       const isCurrent = completedSteps === index && !challenge.completed;
                       const label = index === 0
-                        ? "1. Straight"
+                        ? t("face.stepLabel.straight")
                         : isCurrent && challenge.direction
-                          ? `${index + 1}. ${directionBadges[challenge.direction]}`
-                          : `${index + 1}. Turn`;
+                          ? t("face.stepLabel.dir", { step: index + 1, dir: directionBadges[challenge.direction] })
+                          : t("face.stepLabel.turn", { step: index + 1 });
                       return (
                         <div
                           key={index}
@@ -665,18 +684,18 @@ export function AdminFaceCapture({ purpose }: { purpose: "enroll" | "verify" | "
 
                 <p className="text-sm font-medium text-text-primary" aria-live="polite">
                   {challenge?.direction ? prompts[challenge.direction] : success || (
-                    !consent ? "Check biometric consent above to start the camera." : "Click Start Camera to begin."
+                    !consent ? t("face.consentStart") : t("face.clickStart")
                   )}
                 </p>
                 {notice && <p role="status" className="text-sm text-green-500">{notice}</p>}
-                {lightingHint && !error && <p role="status" className="text-sm text-amber-400">{lightingHint}</p>}
+                {renderedLightingHint && !error && <p role="status" className="text-sm text-amber-400">{renderedLightingHint}</p>}
                 {error && <p role="alert" className="p-3 rounded-xl bg-danger/10 border border-danger/20 text-sm text-danger">{error}</p>}
               </div>
             </div>
           ) : useBackupCode ? (
             <form onSubmit={loginWithRecovery} className="space-y-4">
               <p className="text-sm text-text-secondary">
-                Enter your 10-digit one-time backup recovery code to sign in without a camera.
+                {t("face.backupDesc")}
               </p>
               <Button
                 type="button"
@@ -685,17 +704,17 @@ export function AdminFaceCapture({ purpose }: { purpose: "enroll" | "verify" | "
                 loading={sendingRecoveryCode}
                 disabled={busy || sendingRecoveryCode}
               >
-                Email me a recovery code
+                {t("face.emailRecoveryBtn")}
               </Button>
               {notice && <p role="status" className="text-sm text-green-500">{notice}</p>}
               <label className="block text-sm">
-                <span className="font-medium text-text-primary">Backup recovery code</span>
+                <span className="font-medium text-text-primary">{t("face.backupLabel")}</span>
                 <div className="relative mt-1.5">
                   <input
                     className="w-full rounded-xl border border-border bg-bg-surface p-3 pr-10 text-sm text-text-primary font-mono tracking-widest focus:outline-none focus:border-accent"
                     type={showRecoveryCode ? "text" : "password"}
                     inputMode="numeric"
-                    placeholder="Enter 10-digit code"
+                    placeholder={t("face.codePh")}
                     value={recoveryCode}
                     onChange={(event) => setRecoveryCode(event.target.value.replace(/[^0-9]/g, "").slice(0, 10))}
                     autoComplete="off"
@@ -706,7 +725,7 @@ export function AdminFaceCapture({ purpose }: { purpose: "enroll" | "verify" | "
                   <button
                     type="button"
                     onClick={() => setShowRecoveryCode((visible) => !visible)}
-                    aria-label={showRecoveryCode ? "Hide recovery code" : "Show recovery code"}
+                    aria-label={showRecoveryCode ? t("auth.login.hidePass") : t("auth.login.showPass")}
                     className="absolute right-3 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-primary"
                   >
                     {showRecoveryCode ? <EyeOff size={16} /> : <Eye size={16} />}
@@ -731,7 +750,7 @@ export function AdminFaceCapture({ purpose }: { purpose: "enroll" | "verify" | "
                     if (!enrolling) void startCamera(false);
                   }}
                 >
-                  {enrolling ? "Back" : "Use Camera"}
+                  {enrolling ? t("common.back") : t("face.useCamera")}
                 </Button>
                 <Button
                   type="submit"
@@ -741,7 +760,7 @@ export function AdminFaceCapture({ purpose }: { purpose: "enroll" | "verify" | "
                   disabled={busy || sendingRecoveryCode || !/^\d{10}$/.test(recoveryCode)}
                   icon={<KeyRound size={18} />}
                 >
-                  Sign In with Recovery Code
+                  {t("face.signInBackup")}
                 </Button>
               </div>
             </form>
@@ -749,11 +768,11 @@ export function AdminFaceCapture({ purpose }: { purpose: "enroll" | "verify" | "
             <div className="space-y-3">
               <p className="text-sm font-medium text-text-primary text-center" aria-live="polite">
                 {challenge?.direction
-                  ? "Look straight at the camera inside the oval, then click Verify Face."
-                  : success || "Position your face in good light to verify."}
+                  ? t("face.verifyPrompt")
+                  : success || t("face.goodLightPrompt")}
               </p>
               {notice && <p role="status" className="text-sm text-green-500 text-center">{notice}</p>}
-              {lightingHint && !error && <p role="status" className="text-sm text-amber-400 text-center">{lightingHint}</p>}
+              {renderedLightingHint && !error && <p role="status" className="text-sm text-amber-400 text-center">{renderedLightingHint}</p>}
               {error && <p role="alert" className="p-3 rounded-xl bg-danger/10 border border-danger/20 text-sm text-danger">{error}</p>}
               {cameraPanel}
               {!success && (
@@ -767,7 +786,7 @@ export function AdminFaceCapture({ purpose }: { purpose: "enroll" | "verify" | "
                     }}
                     className="text-accent font-medium hover:underline cursor-pointer disabled:opacity-50"
                   >
-                    Change face with replacement code →
+                    {t("face.changeFaceLink")}
                   </button>
                   <button
                     type="button"
@@ -775,14 +794,14 @@ export function AdminFaceCapture({ purpose }: { purpose: "enroll" | "verify" | "
                     onClick={openRecovery}
                     className="text-text-muted hover:text-text-primary underline cursor-pointer disabled:opacity-50"
                   >
-                    Use backup recovery code
+                    {t("face.useBackup")}
                   </button>
                 </div>
               )}
             </div>
           )}
         </Card>
-        <p className="text-center text-xs text-text-muted mt-3">Camera images are processed in memory and immediately discarded.</p>
+        <p className="text-center text-xs text-text-muted mt-3">{t("face.privacyNote")}</p>
       </motion.div>
     </div>
   );

@@ -5,6 +5,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { IconButton } from "./IconButton";
+import { useI18n } from "@/lib/i18n/I18nContext";
 
 /* ============================================
    MODAL COMPONENT
@@ -37,6 +38,7 @@ export function Modal({
   children,
   className,
 }: ModalProps) {
+  const { t } = useI18n();
   const handleKeyDown = useCallback(
     (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
@@ -91,7 +93,7 @@ export function Modal({
                   {title && <h2 className="text-lg font-semibold text-text-primary">{title}</h2>}
                   {description && <p className="text-sm text-text-secondary mt-1">{description}</p>}
                 </div>
-                <IconButton label="Close" variant="ghost" size="sm" onClick={onClose}>
+                <IconButton label={t("common.close")} variant="ghost" size="sm" onClick={onClose}>
                   <X size={18} />
                 </IconButton>
               </div>

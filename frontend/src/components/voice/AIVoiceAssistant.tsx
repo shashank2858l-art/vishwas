@@ -21,6 +21,7 @@ import { Badge } from "@/components/ui/Badge";
 import { cn } from "@/lib/utils";
 import { useGeminiLive, type GeminiLiveStatus, type TranscriptEntry, type StructuredComplaint } from "@/hooks/useGeminiLive";
 import { useGeoLanguage } from "@/hooks/useGeoLanguage";
+import { useI18n } from "@/lib/i18n/I18nContext";
 
 /* ============================================
    AI LANGUAGE OPTIONS
@@ -156,6 +157,7 @@ function TranscriptBubble({ entry }: { entry: TranscriptEntry }) {
    ============================================ */
 
 function ResultPreview({ result }: { result: StructuredComplaint }) {
+  const { t } = useI18n();
   const priorityColors: Record<string, string> = {
     critical: "text-danger bg-danger/10",
     high: "text-warning bg-warning/10",
@@ -170,13 +172,13 @@ function ResultPreview({ result }: { result: StructuredComplaint }) {
     >
       <div className="flex items-center gap-2">
         <CheckCircle2 size={20} className="text-success" />
-        <span className="font-bold text-text-primary">Complaint Captured Successfully</span>
+        <span className="font-bold text-text-primary">{t("voice.capturedTitle")}</span>
       </div>
       <Card variant="outline" padding="md" className="space-y-3 border-success/30 bg-success/5">
         <div className="flex flex-wrap gap-2">
-          <Badge variant="accent" size="sm" className="capitalize">{result.category}</Badge>
+          <Badge variant="accent" size="sm" className="capitalize">{t(`cat.${result.category}`)}</Badge>
           <Badge variant="outline" size="sm" className={cn("capitalize", priorityColors[result.priority] || "")}>
-            {result.priority} Priority
+            {t("voice.prioritySuffix", { priority: t(`priority.${result.priority}`) })}
           </Badge>
         </div>
         <p className="text-sm text-text-primary leading-relaxed font-medium">{result.summary}</p>
@@ -185,7 +187,7 @@ function ResultPreview({ result }: { result: StructuredComplaint }) {
         )}
         {result.translated_text && (
           <div className="mt-2 p-3 bg-bg-primary rounded-lg border border-border">
-            <p className="text-xs text-text-muted mb-1">English Translation:</p>
+            <p className="text-xs text-text-muted mb-1">{t("voice.englishTranslation")}</p>
             <p className="text-sm text-text-secondary">{result.translated_text}</p>
           </div>
         )}
@@ -284,31 +286,21 @@ interface AIVoiceAssistantProps {
 }
 
 export function AIVoiceAssistant({ onComplete, onCancel }: AIVoiceAssistantProps) {
+  const { t, bcp47, language } = useI18n();
   const geo = useGeoLanguage();
   const gemini = useGeminiLive();
   const transcriptContainerRef = useRef<HTMLDivElement>(null);
 
-  // Language override — defaults to geo-detected, user can change
+  // Language override — user can change locally, otherwise follows global I18nContext (or geo on English default)
   const [selectedLang, setSelectedLang] = useState<AILanguageOption | null>(null);
 
-  // Sync geo detection to selected language (only on initial load)
-  useEffect(() => {
-    if (!geo.isLoading && !selectedLang) {
-      const matched = AI_LANGUAGES.find((l) => l.langCode === geo.langCode);
-      const timer = setTimeout(() => {
-        setSelectedLang(matched || AI_LANGUAGES.find((l) => l.language === geo.language) || AI_LANGUAGES[0]);
-      }, 0);
-      return () => clearTimeout(timer);
-    }
-  }, [geo.isLoading, geo.langCode, geo.language, selectedLang]);
-
-  // Effective language values (use override if set, else geo)
-  const effectiveLang = selectedLang || {
-    language: geo.language,
-    langCode: geo.langCode,
-    greeting: geo.greeting,
-    localName: geo.language,
-  };
+  const globalMatch = AI_LANGUAGES.find((l) => l.langCode === bcp47);
+  const geoMatch = AI_LANGUAGES.find((l) => l.langCode === geo.langCode) || AI_LANGUAGES.find((l) => l.language === geo.language);
+  const effectiveLang =
+    selectedLang ||
+    (language !== "en" && globalMatch ? globalMatch : undefined) ||
+    (!geo.isLoading && geoMatch ? geoMatch : globalMatch) ||
+    AI_LANGUAGES[0];
 
   /* Auto-scroll transcript container only */
   useEffect(() => {
@@ -353,9 +345,9 @@ export function AIVoiceAssistant({ onComplete, onCancel }: AIVoiceAssistantProps
             <Bot size={20} className="text-accent" />
           </div>
           <div>
-            <p className="font-bold text-text-primary">AI Voice Assistant</p>
+            <p className="font-bold text-text-primary">{t("voice.title")}</p>
             <p className={cn("text-xs font-medium", STATUS_COLORS[gemini.status])}>
-              {STATUS_LABELS[gemini.status]}
+              {t(`voice.status.${gemini.status}`) || STATUS_LABELS[gemini.status]}
             </p>
           </div>
         </div>
@@ -390,13 +382,13 @@ export function AIVoiceAssistant({ onComplete, onCancel }: AIVoiceAssistantProps
             <Mic size={48} />
           </motion.button>
           <p className="mt-6 text-lg font-bold text-text-primary">
-            Speak Your Complaint
+            {t("voice.speakTitle")}
           </p>
           <p className="text-sm text-text-secondary mt-1">
-            AI will talk with you in <span className="font-semibold text-accent">{effectiveLang.language}</span>
+            {t("voice.talkHint", { language: effectiveLang.localName || effectiveLang.language })}
           </p>
           <p className="text-xs text-text-muted mt-4">
-            📍 {geo.state} • 🔒 Anonymous • 🎤 Voice not stored
+            {t("voice.privacyMeta", { state: geo.state })}
           </p>
         </div>
       )}
@@ -441,7 +433,7 @@ export function AIVoiceAssistant({ onComplete, onCancel }: AIVoiceAssistantProps
             {gemini.transcript.length === 0 && (
               <p className="text-center text-sm text-text-muted py-4">
                 <MessageSquare size={16} className="inline mr-1" />
-                Conversation will appear here...
+                {t("voice.transcriptPlaceholder")}
               </p>
             )}
             <AnimatePresence>
@@ -460,7 +452,7 @@ export function AIVoiceAssistant({ onComplete, onCancel }: AIVoiceAssistantProps
               onClick={() => { gemini.cancel(); onCancel(); }}
               disabled={gemini.status === "processing"}
             >
-              Cancel
+              {t("common.cancel")}
             </Button>
             <Button
               variant="primary"
@@ -469,7 +461,7 @@ export function AIVoiceAssistant({ onComplete, onCancel }: AIVoiceAssistantProps
               onClick={gemini.stop}
               disabled={gemini.status === "processing"}
             >
-              {gemini.status === "processing" ? "Processing..." : "End & Submit"}
+              {gemini.status === "processing" ? t("voice.processing") : t("voice.endSubmit")}
             </Button>
           </div>
         </div>
@@ -481,10 +473,10 @@ export function AIVoiceAssistant({ onComplete, onCancel }: AIVoiceAssistantProps
           <ResultPreview result={gemini.structuredResult} />
           <div className="flex items-center justify-center gap-3 mt-6">
             <Button variant="secondary" size="md" onClick={() => { gemini.cancel(); onCancel(); }}>
-              Discard
+              {t("voice.discard")}
             </Button>
             <Button variant="primary" size="lg" icon={<CheckCircle2 size={18} />} onClick={handleUseResult}>
-              Use This & Submit
+              {t("voice.useSubmit")}
             </Button>
           </div>
         </div>
@@ -494,7 +486,7 @@ export function AIVoiceAssistant({ onComplete, onCancel }: AIVoiceAssistantProps
       {gemini.status === "done" && !gemini.structuredResult && gemini.transcript.length > 0 && (
         <div className="text-center py-6">
           <p className="text-sm text-text-secondary mb-4">
-            AI could not extract a structured complaint. The conversation transcript is available.
+            {t("voice.noResult")}
           </p>
           <Button variant="primary" size="md" onClick={() => {
             const userTexts = gemini.transcript.filter(t => t.role === "user").map(t => t.text).join(" ");
@@ -508,7 +500,7 @@ export function AIVoiceAssistant({ onComplete, onCancel }: AIVoiceAssistantProps
               affected_people: 1,
             });
           }}>
-            Use Transcript Anyway
+            {t("voice.useTranscript")}
           </Button>
         </div>
       )}
@@ -518,8 +510,8 @@ export function AIVoiceAssistant({ onComplete, onCancel }: AIVoiceAssistantProps
         <div className="text-center py-6">
           <p className="text-sm text-danger mb-4">{gemini.error}</p>
           <div className="flex items-center justify-center gap-3">
-            <Button variant="secondary" size="md" onClick={onCancel}>Go Back</Button>
-            <Button variant="primary" size="md" onClick={handleStart}>Retry</Button>
+            <Button variant="secondary" size="md" onClick={onCancel}>{t("voice.goBack")}</Button>
+            <Button variant="primary" size="md" onClick={handleStart}>{t("common.retry")}</Button>
           </div>
         </div>
       )}

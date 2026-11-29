@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { formatDistanceToNow } from "date-fns";
 import { motion, AnimatePresence } from "framer-motion";
 import { 
   Heart, 
@@ -38,7 +37,7 @@ export function ComplaintPost({ complaint, onVote }: ComplaintPostProps) {
   const [comments, setComments] = useState<{text: string; date: Date}[]>([]);
   const [isCopied, setIsCopied] = useState(false);
   
-  const { t } = useI18n();
+  const { t, formatRelativeTime } = useI18n();
 
   // --- Dynamic Translation ---
   const { translate, isTranslating, isEnglish } = useTranslate();
@@ -47,7 +46,6 @@ export function ComplaintPost({ complaint, onVote }: ComplaintPostProps) {
 
   useEffect(() => {
     if (isEnglish || !complaint.rawText) {
-      setTranslatedText(null);
       return;
     }
     let cancelled = false;
@@ -58,6 +56,8 @@ export function ComplaintPost({ complaint, onVote }: ComplaintPostProps) {
     });
     return () => { cancelled = true; };
   }, [complaint.rawText, isEnglish, translate]);
+
+  const effectiveTranslatedText = isEnglish ? null : translatedText;
 
   const category = CATEGORIES.find((c) => c.id === complaint.category);
   const priority = PRIORITIES.find((p) => p.id === complaint.priority);
@@ -104,7 +104,7 @@ export function ComplaintPost({ complaint, onVote }: ComplaintPostProps) {
               )}
             </div>
             <div className="text-xs text-text-secondary flex items-center gap-2">
-              <span>{formatDistanceToNow(new Date(complaint.createdAt))} ago</span>
+              <span>{formatRelativeTime(complaint.createdAt)}</span>
               {complaint.location && (
                 <>
                   <span>•</span>
@@ -118,30 +118,30 @@ export function ComplaintPost({ complaint, onVote }: ComplaintPostProps) {
           </div>
         </div>
         <Badge variant={priority?.id === "critical" ? "danger" : "default"}>
-          {category?.label}
+          {category ? t(`cat.${category.id}`) : complaint.category}
         </Badge>
       </div>
 
       {/* Content */}
       <div className="mb-4">
         <p className="text-text-primary text-base sm:text-lg leading-relaxed mb-1">
-          {showOriginal || !translatedText ? complaint.rawText : translatedText}
+          {showOriginal || !effectiveTranslatedText ? complaint.rawText : effectiveTranslatedText}
         </p>
 
         {/* Translation toggle */}
-        {translatedText && (
+        {effectiveTranslatedText && (
           <button
             onClick={() => setShowOriginal(!showOriginal)}
             className="inline-flex items-center gap-1 text-xs text-text-muted hover:text-accent transition-colors cursor-pointer mb-2"
           >
             <Languages size={12} />
-            {showOriginal ? "View Translation" : "View Original"}
+            {showOriginal ? t("post.viewTranslation") : t("post.viewOriginal")}
           </button>
         )}
-        {isTranslating && !translatedText && (
+        {isTranslating && !effectiveTranslatedText && (
           <span className="inline-flex items-center gap-1 text-xs text-text-muted mb-2">
             <Languages size={12} className="animate-pulse" />
-            Translating...
+            {t("post.translating")}
           </span>
         )}
         
@@ -172,13 +172,13 @@ export function ComplaintPost({ complaint, onVote }: ComplaintPostProps) {
             <Bot size={20} className="text-accent mt-0.5" />
             <div>
               <p className="text-xs font-semibold text-accent uppercase tracking-wider mb-1 flex items-center gap-2">
-                {complaint.priority === 'critical' ? 'CRITICAL ALERT - ROUTED' : t("comm.post.routed")}
+                {complaint.priority === 'critical' ? t("post.criticalRouted") : t("comm.post.routed")}
                 {complaint.aiConfidence !== undefined && (
-                  <Badge variant="accent" size="sm">{(complaint.aiConfidence * 100).toFixed(0)}% Match</Badge>
+                  <Badge variant="accent" size="sm">{t("post.matchPct", { pct: (complaint.aiConfidence * 100).toFixed(0) })}</Badge>
                 )}
               </p>
               <p className="text-sm text-text-primary">
-                {t("post.sentTo") || "Sent to:"} <span className="font-medium">{complaint.routedTo}</span> ({complaint.department})
+                {t("post.sentTo")} <span className="font-medium">{complaint.routedTo}</span> ({complaint.department})
               </p>
             </div>
           </motion.div>
@@ -190,7 +190,7 @@ export function ComplaintPost({ complaint, onVote }: ComplaintPostProps) {
                 {t("comm.post.pending")}
               </p>
               <p className="text-sm text-text-secondary">
-                Needs {50 - complaint.communityVotes} {t("post.needsVotes") || "more votes to automatically alert the authorities."}
+                {t("post.needsVotes", { count: Math.max(0, 50 - complaint.communityVotes) })}
               </p>
               {/* Progress Bar */}
               <div className="w-full h-1.5 bg-border rounded-full mt-2 overflow-hidden">
@@ -226,7 +226,7 @@ export function ComplaintPost({ complaint, onVote }: ComplaintPostProps) {
             className="flex items-center gap-2 text-sm font-medium text-text-secondary hover:text-accent transition-colors"
           >
             {isCopied ? <Check size={20} className="text-success" /> : <Share2 size={20} />}
-            <span className={isCopied ? "text-success" : ""}>{isCopied ? "Copied!" : "Share"}</span>
+            <span className={isCopied ? "text-success" : ""}>{isCopied ? t("common.copiedExcl") : t("post.share")}</span>
           </button>
         </div>
       </div>
@@ -249,8 +249,8 @@ export function ComplaintPost({ complaint, onVote }: ComplaintPostProps) {
                     </div>
                     <div>
                       <div className="flex items-center gap-2 mb-1">
-                        <span className="text-xs font-semibold text-text-primary">You</span>
-                        <span className="text-[10px] text-text-muted">{formatDistanceToNow(comment.date)} ago</span>
+                        <span className="text-xs font-semibold text-text-primary">{t("common.you")}</span>
+                        <span className="text-[10px] text-text-muted">{formatRelativeTime(comment.date.toISOString())}</span>
                       </div>
                       <p className="text-sm text-text-secondary">{comment.text}</p>
                     </div>
@@ -261,7 +261,7 @@ export function ComplaintPost({ complaint, onVote }: ComplaintPostProps) {
             <div className="flex items-center gap-2">
               <input 
                 type="text" 
-                placeholder="Write a comment..." 
+                placeholder={t("post.writeComment")} 
                 className="flex-1 bg-bg-surface border border-border rounded-full px-4 py-2 text-sm focus:outline-none focus:border-accent text-text-primary"
                 value={replyText}
                 onChange={(e) => setReplyText(e.target.value)}

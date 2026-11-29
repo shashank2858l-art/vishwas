@@ -47,7 +47,7 @@ import { complaintService, type ApiComplaint } from "@/services/complaintService
 import api from "@/services/api";
 import { mapApiComplaintToFrontend, mapApiTimelineToFrontend } from "@/lib/apiTransformers";
 import { CATEGORIES, PRIORITIES, STATUSES } from "@/lib/constants";
-import { formatDateTime, getPriorityConfig } from "@/lib/utils";
+import { getPriorityConfig } from "@/lib/utils";
 import type { Complaint, ComplaintCategory, ComplaintPriority, ComplaintStatus } from "@/lib/types";
 import { useI18n } from "@/lib/i18n/I18nContext";
 
@@ -63,7 +63,7 @@ function AdminDashboard() {
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
-  const { t } = useI18n();
+  const { t, formatDateTime, formatCurrency } = useI18n();
   const [filterPriority, setFilterPriority] = useState<ComplaintPriority | "all">("all");
   const [filterCategory, setFilterCategory] = useState<ComplaintCategory | "all">("all");
   const [filterStatus, setFilterStatus] = useState<ComplaintStatus | "all">("all");
@@ -129,11 +129,11 @@ function AdminDashboard() {
         }
       }
     } catch (err) {
-      setLoadError(err instanceof Error ? err.message : "Failed to load dashboard data");
+      setLoadError(err instanceof Error ? err.message : t("admin.loadError"));
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -197,12 +197,12 @@ function AdminDashboard() {
     const trimmedProof = proofUrl.trim();
 
     if (selectedStatus === "resolved" && !trimmedProof) {
-      setModalError("Proof of action is required to mark a complaint as resolved.");
+      setModalError(t("admin.modal.proofRequired"));
       return;
     }
 
     if (!selectedStatus && !selectedOfficer && trimmedNote.length > 0 && trimmedNote.length < 5) {
-      setModalError("Action note must be at least 5 characters.");
+      setModalError(t("admin.modal.noteMinLen"));
       return;
     }
 
@@ -239,9 +239,9 @@ function AdminDashboard() {
       setSelectedOfficer("");
       setSelectedStatus("");
       setProofUrl("");
-      setActionNotice({ type: "success", text: `Complaint ${selectedComplaint.id} updated successfully.` });
+      setActionNotice({ type: "success", text: t("admin.modal.updatedSuccess", { id: selectedComplaint.id }) });
     } catch (err) {
-      setModalError(err instanceof Error ? err.message : "Failed to update complaint");
+      setModalError(err instanceof Error ? err.message : t("admin.modal.updateFailed"));
     } finally {
       setIsUpdating(false);
     }
@@ -249,11 +249,11 @@ function AdminDashboard() {
 
   /* Timeline builder */
   const buildTimelineSteps = (c: Complaint): TimelineStep[] => {
-    return c.timeline.map((t, i) => ({
-      id: t.id,
-      label: STATUSES.find((s) => s.id === t.status)?.label || t.status,
-      description: t.note,
-      timestamp: formatDateTime(t.timestamp),
+    return c.timeline.map((item, i) => ({
+      id: item.id,
+      label: STATUSES.some((s) => s.id === item.status) ? t(`status.${item.status}`) : item.status,
+      description: item.note,
+      timestamp: formatDateTime(item.timestamp),
       status: i === c.timeline.length - 1 ? "active" as const : "completed" as const,
     }));
   };
@@ -278,7 +278,7 @@ function AdminDashboard() {
       const status = await adminService.getFaceStatus();
       setFaceStatus(status);
     } catch (err) {
-      setFaceCodeError(err instanceof Error ? err.message : "Could not load biometric status.");
+      setFaceCodeError(err instanceof Error ? err.message : t("admin.faceModal.loadError"));
     }
   };
 
@@ -290,7 +290,7 @@ function AdminDashboard() {
       const issued = await adminService.issueFaceCode(purpose);
       setIssuedFaceCode(issued);
     } catch (err) {
-      setFaceCodeError(err instanceof Error ? err.message : "Failed to generate code.");
+      setFaceCodeError(err instanceof Error ? err.message : t("admin.faceModal.genError"));
     } finally {
       setFaceCodeBusy(false);
     }
@@ -311,9 +311,9 @@ function AdminDashboard() {
     try {
       await adminService.approveComplaint(complaint._apiId);
       await loadData();
-      setActionNotice({ type: "success", text: `Complaint ${complaint.id} approved.` });
+      setActionNotice({ type: "success", text: t("admin.modal.approvedSuccess", { id: complaint.id }) });
     } catch (err) {
-      setActionNotice({ type: "error", text: err instanceof Error ? err.message : "Failed to approve complaint" });
+      setActionNotice({ type: "error", text: err instanceof Error ? err.message : t("admin.modal.approveFailed") });
     }
   };
 
@@ -331,11 +331,11 @@ function AdminDashboard() {
     try {
       await adminService.rejectComplaint(rejectTarget._apiId, rejectReason.trim());
       await loadData();
-      setActionNotice({ type: "success", text: `Complaint ${rejectTarget.id} rejected.` });
+      setActionNotice({ type: "success", text: t("admin.modal.rejectedSuccess", { id: rejectTarget.id }) });
       setRejectTarget(null);
       setRejectReason("");
     } catch (err) {
-      setActionNotice({ type: "error", text: err instanceof Error ? err.message : "Failed to reject complaint" });
+      setActionNotice({ type: "error", text: err instanceof Error ? err.message : t("admin.modal.rejectFailed") });
     } finally {
       setIsRejecting(false);
     }
@@ -354,7 +354,7 @@ function AdminDashboard() {
       <div className="min-h-screen flex items-center justify-center">
         <div className="flex flex-col items-center gap-3">
           <div className="w-8 h-8 border-2 border-accent border-t-transparent rounded-full animate-spin" />
-          <p className="text-sm text-text-muted">Loading dashboard...</p>
+          <p className="text-sm text-text-muted">{t("admin.loading")}</p>
         </div>
       </div>
     );
@@ -365,9 +365,9 @@ function AdminDashboard() {
       <div className="min-h-screen flex items-center justify-center px-4">
         <Card variant="outline" padding="lg" className="max-w-md w-full text-center border-danger/30">
           <AlertTriangle size={40} className="text-danger mx-auto mb-4" />
-          <h2 className="text-lg font-semibold mb-2">Dashboard Error</h2>
+          <h2 className="text-lg font-semibold mb-2">{t("admin.errorTitle")}</h2>
           <p className="text-sm text-text-secondary mb-6">{loadError}</p>
-          <Button onClick={loadData} icon={<RefreshCw size={16} />}>Retry</Button>
+          <Button onClick={loadData} icon={<RefreshCw size={16} />}>{t("common.retry")}</Button>
         </Card>
       </div>
     );
@@ -389,10 +389,10 @@ function AdminDashboard() {
             </div>
             <div className="flex items-center gap-2">
               <Button variant="outline" size="sm" onClick={openFaceSecurity} icon={<ScanFace size={14} />}>
-                Face Security
+                {t("admin.faceSecurity")}
               </Button>
               <Button variant="secondary" size="sm" onClick={loadData} icon={<RefreshCw size={14} />}>
-                Refresh
+                {t("common.refresh")}
               </Button>
             </div>
           </div>
@@ -409,7 +409,7 @@ function AdminDashboard() {
             }`}
           >
             <span>{actionNotice.text}</span>
-            <button type="button" onClick={() => setActionNotice(null)} aria-label="Dismiss notice">
+            <button type="button" onClick={() => setActionNotice(null)} aria-label={t("common.dismiss")}>
               <X size={15} />
             </button>
           </div>
@@ -418,12 +418,12 @@ function AdminDashboard() {
         {/* Stats */}
         <div className="grid grid-cols-2 md:grid-cols-6 gap-3 mb-4">
           {[
-            { label: "Total", value: computedStats.total, icon: TrendingUp, color: "text-text-primary" },
-            { label: "Pending", value: computedStats.pending, icon: Clock, color: "text-warning" },
-            { label: "In Progress", value: computedStats.inProgress, icon: Users, color: "text-sky-400" },
-            { label: "Resolved", value: computedStats.resolved, icon: CheckCircle2, color: "text-success" },
-            { label: "Critical", value: computedStats.critical, icon: AlertTriangle, color: "text-danger" },
-            { label: "Charity Raised", value: `₹${charityTotal.toLocaleString()}`, icon: Heart, color: "text-accent" },
+            { label: t("admin.stat.total"), value: computedStats.total, icon: TrendingUp, color: "text-text-primary" },
+            { label: t("admin.stat.pending"), value: computedStats.pending, icon: Clock, color: "text-warning" },
+            { label: t("admin.stat.inProgress"), value: computedStats.inProgress, icon: Users, color: "text-sky-400" },
+            { label: t("admin.stat.resolved"), value: computedStats.resolved, icon: CheckCircle2, color: "text-success" },
+            { label: t("admin.stat.critical"), value: computedStats.critical, icon: AlertTriangle, color: "text-danger" },
+            { label: t("admin.stat.charity"), value: formatCurrency(charityTotal), icon: Heart, color: "text-accent" },
           ].map((stat) => (
             <Card key={stat.label} variant="solid" padding="md">
               <div className="flex items-center gap-2">
@@ -440,28 +440,28 @@ function AdminDashboard() {
           <Card variant="outline" padding="md" className="border-accent/30 bg-accent/5 cursor-pointer hover:bg-accent/10 transition-colors" onClick={() => setActiveTab('all')}>
             <div className="flex items-center gap-2">
               <Brain size={16} className="text-accent" />
-              <span className="text-xs text-accent font-semibold uppercase">Auto Published</span>
+              <span className="text-xs text-accent font-semibold uppercase">{t("admin.ai.autoPublished")}</span>
             </div>
             <p className="text-xl font-bold text-accent mt-1">{aiStats.autoPublished}</p>
           </Card>
           <Card variant="outline" padding="md" className="border-warning/30 bg-warning/5 cursor-pointer hover:bg-warning/10 transition-colors" onClick={() => setActiveTab('pending')}>
             <div className="flex items-center gap-2">
               <ShieldAlert size={16} className="text-warning" />
-              <span className="text-xs text-warning font-semibold uppercase">Pending Review</span>
+              <span className="text-xs text-warning font-semibold uppercase">{t("admin.ai.pendingReview")}</span>
             </div>
             <p className="text-xl font-bold text-warning mt-1">{aiStats.pendingReview}</p>
           </Card>
           <Card variant="outline" padding="md" className={`border-danger/30 bg-danger/5 cursor-pointer hover:bg-danger/10 transition-colors ${aiStats.criticalAlerts > 0 ? 'animate-pulse' : ''}`} onClick={() => setActiveTab('critical')}>
             <div className="flex items-center gap-2">
               <Zap size={16} className="text-danger" />
-              <span className="text-xs text-danger font-semibold uppercase">Critical Alerts</span>
+              <span className="text-xs text-danger font-semibold uppercase">{t("admin.ai.criticalAlerts")}</span>
             </div>
             <p className="text-xl font-bold text-danger mt-1">{aiStats.criticalAlerts}</p>
           </Card>
           <Card variant="outline" padding="md" className="border-text-muted/30 bg-bg-elevated cursor-pointer hover:bg-bg-surface transition-colors" onClick={() => setActiveTab('rejected')}>
             <div className="flex items-center gap-2">
               <XCircle size={16} className="text-text-muted" />
-              <span className="text-xs text-text-muted font-semibold uppercase">Spam / Rejected</span>
+              <span className="text-xs text-text-muted font-semibold uppercase">{t("admin.ai.spamRejected")}</span>
             </div>
             <p className="text-xl font-bold text-text-muted mt-1">{aiStats.spamRejected}</p>
           </Card>
@@ -470,10 +470,10 @@ function AdminDashboard() {
         {/* Tab Navigation */}
         <div className="flex gap-2 mb-4 overflow-x-auto hide-scrollbar">
           {[
-            { id: 'all' as const, label: 'All Complaints', icon: LayoutDashboard },
-            { id: 'pending' as const, label: 'Pending Verification', icon: ShieldAlert },
-            { id: 'critical' as const, label: 'Critical Alerts', icon: Zap },
-            { id: 'rejected' as const, label: 'Spam / Rejected', icon: XCircle },
+            { id: 'all' as const, label: t("admin.tab.all"), icon: LayoutDashboard },
+            { id: 'pending' as const, label: t("admin.tab.pending"), icon: ShieldAlert },
+            { id: 'critical' as const, label: t("admin.tab.critical"), icon: Zap },
+            { id: 'rejected' as const, label: t("admin.tab.rejected"), icon: XCircle },
           ].map(tab => (
             <Button
               key={tab.id}
@@ -493,7 +493,7 @@ function AdminDashboard() {
           <div className="flex flex-col sm:flex-row gap-3">
             <Input
               inputSize="md"
-              placeholder="Search complaints by ID or text..."
+              placeholder={t("admin.searchPh")}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               icon={<Search size={16} />}
@@ -506,7 +506,7 @@ function AdminDashboard() {
               onClick={() => setShowFilters(!showFilters)}
               iconRight={showFilters ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
             >
-              Filters
+              {t("admin.filters")}
             </Button>
           </div>
 
@@ -524,9 +524,9 @@ function AdminDashboard() {
                     onChange={(e) => setFilterPriority(e.target.value as ComplaintPriority | "all")}
                     className="bg-bg-elevated border border-border rounded-lg px-3 py-2 text-sm text-text-primary"
                   >
-                    <option value="all">All Priorities</option>
+                    <option value="all">{t("admin.allPriorities")}</option>
                     {PRIORITIES.map((p) => (
-                      <option key={p.id} value={p.id}>{p.label}</option>
+                      <option key={p.id} value={p.id}>{t(`priority.${p.id}`)}</option>
                     ))}
                   </select>
 
@@ -535,9 +535,9 @@ function AdminDashboard() {
                     onChange={(e) => setFilterCategory(e.target.value as ComplaintCategory | "all")}
                     className="bg-bg-elevated border border-border rounded-lg px-3 py-2 text-sm text-text-primary"
                   >
-                    <option value="all">All Categories</option>
+                    <option value="all">{t("admin.allCategories")}</option>
                     {CATEGORIES.map((c) => (
-                      <option key={c.id} value={c.id}>{c.label}</option>
+                      <option key={c.id} value={c.id}>{t(`cat.${c.id}`)}</option>
                     ))}
                   </select>
 
@@ -546,9 +546,9 @@ function AdminDashboard() {
                     onChange={(e) => setFilterStatus(e.target.value as ComplaintStatus | "all")}
                     className="bg-bg-elevated border border-border rounded-lg px-3 py-2 text-sm text-text-primary"
                   >
-                    <option value="all">All Statuses</option>
+                    <option value="all">{t("admin.allStatuses")}</option>
                     {STATUSES.map((s) => (
-                      <option key={s.id} value={s.id}>{s.label}</option>
+                      <option key={s.id} value={s.id}>{t(`status.${s.id}`)}</option>
                     ))}
                   </select>
 
@@ -559,7 +559,7 @@ function AdminDashboard() {
                       icon={<X size={14} />}
                       onClick={() => { setFilterPriority("all"); setFilterCategory("all"); setFilterStatus("all"); }}
                     >
-                      Clear
+                      {t("common.clear")}
                     </Button>
                   )}
                 </div>
@@ -574,18 +574,18 @@ function AdminDashboard() {
             <table className="w-full text-sm text-left">
               <thead className="bg-bg-surface/50 border-b border-border/50 text-text-muted text-xs uppercase tracking-wider">
                 <tr>
-                  <th className="px-6 py-4 font-medium">ID & Priority</th>
-                  <th className="px-6 py-4 font-medium">Category</th>
-                  <th className="px-6 py-4 font-medium hidden md:table-cell">Details</th>
-                  <th className="px-6 py-4 font-medium">AI</th>
-                  <th className="px-6 py-4 font-medium text-right">Status</th>
+                  <th className="px-6 py-4 font-medium">{t("admin.col.idPriority")}</th>
+                  <th className="px-6 py-4 font-medium">{t("admin.col.category")}</th>
+                  <th className="px-6 py-4 font-medium hidden md:table-cell">{t("admin.col.details")}</th>
+                  <th className="px-6 py-4 font-medium">{t("admin.col.ai")}</th>
+                  <th className="px-6 py-4 font-medium text-right">{t("admin.col.status")}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/30">
                 {filtered.length === 0 ? (
                   <tr>
                     <td colSpan={5} className="px-6 py-12 text-center text-text-muted">
-                      No complaints match your filters
+                      {t("admin.emptyTable")}
                     </td>
                   </tr>
                 ) : (
@@ -612,17 +612,17 @@ function AdminDashboard() {
                                 size="sm"
                                 pulse={priority.id === "critical"}
                               >
-                                {priority.label}
+                                {t(`priority.${priority.id}`)}
                               </Badge>
                             </div>
                           </div>
                         </td>
                         <td className="px-6 py-4 whitespace-nowrap">
                           <div className="flex flex-col gap-1.5 items-start">
-                            <span className="font-medium text-text-primary">{category?.label}</span>
+                            <span className="font-medium text-text-primary">{category ? t(`cat.${category.id}`) : complaint.category}</span>
                             <div className="flex gap-1">
-                              {complaint.reportingMode === "anonymous" && <Badge variant="outline" size="sm">🔒 Anon</Badge>}
-                              {complaint.reportingMode === "proxy" && <Badge variant="outline" size="sm">👤 Proxy</Badge>}
+                              {complaint.reportingMode === "anonymous" && <Badge variant="outline" size="sm">{t("admin.anonTag")}</Badge>}
+                              {complaint.reportingMode === "proxy" && <Badge variant="outline" size="sm">{t("admin.proxyTag")}</Badge>}
                             </div>
                           </div>
                         </td>
@@ -632,7 +632,7 @@ function AdminDashboard() {
                             <div className="flex items-center gap-3 text-xs text-text-muted">
                               <span>{formatDateTime(complaint.createdAt)}</span>
                               <span>•</span>
-                              <span>{complaint.communityVotes} votes</span>
+                              <span>{t("admin.votesCount", { count: complaint.communityVotes })}</span>
                               {complaint.location && (
                                 <>
                                   <span>•</span>
@@ -651,7 +651,7 @@ function AdminDashboard() {
                                 'bg-danger/10 text-danger'
                               }`}>
                                 {complaint.aiDecision === 'auto_publish' ? <ShieldCheck size={10} /> : complaint.aiDecision === 'pending_review' ? <ShieldAlert size={10} /> : <XCircle size={10} />}
-                                {complaint.aiDecision === 'auto_publish' ? 'AI OK' : complaint.aiDecision === 'pending_review' ? 'Review' : 'Spam'}
+                                {complaint.aiDecision === 'auto_publish' ? t("admin.aiOk") : complaint.aiDecision === 'pending_review' ? t("admin.aiReview") : t("admin.aiSpam")}
                               </span>
                             )}
                             {complaint.department && (
@@ -666,10 +666,10 @@ function AdminDashboard() {
                             {/* Approve / Reject buttons for submitted complaints */}
                             {complaint.status === 'submitted' && (
                               <>
-                                <button type="button" onClick={(e) => { e.stopPropagation(); void handleApprove(complaint); }} className="p-1.5 rounded-lg bg-success/10 text-success hover:bg-success/20 transition-colors" title="Approve">
+                                <button type="button" onClick={(e) => { e.stopPropagation(); void handleApprove(complaint); }} className="p-1.5 rounded-lg bg-success/10 text-success hover:bg-success/20 transition-colors" title={t("admin.approve")}>
                                   <CheckCircle2 size={14} />
                                 </button>
-                                <button type="button" onClick={(e) => { e.stopPropagation(); handleReject(complaint); }} className="p-1.5 rounded-lg bg-danger/10 text-danger hover:bg-danger/20 transition-colors" title="Reject">
+                                <button type="button" onClick={(e) => { e.stopPropagation(); handleReject(complaint); }} className="p-1.5 rounded-lg bg-danger/10 text-danger hover:bg-danger/20 transition-colors" title={t("admin.reject")}>
                                   <XCircle size={14} />
                                 </button>
                               </>
@@ -685,7 +685,7 @@ function AdminDashboard() {
                             size="md"
                             icon={statusIcon(complaint.status)}
                           >
-                            {statusConfig?.label}
+                            {statusConfig ? t(`status.${statusConfig.id}`) : complaint.status}
                           </Badge>
                         </td>
                       </motion.tr>
@@ -701,7 +701,7 @@ function AdminDashboard() {
         <Modal
           open={!!selectedComplaint}
           onClose={() => { setSelectedComplaint(null); setActionNote(""); setSelectedOfficer(""); setSelectedStatus(""); }}
-          title={selectedComplaint ? `Complaint ${selectedComplaint.id}` : ""}
+          title={selectedComplaint ? t("admin.modal.title", { id: selectedComplaint.id }) : ""}
           size="lg"
         >
           {selectedComplaint && (
@@ -714,31 +714,31 @@ function AdminDashboard() {
                     size="md"
                     pulse={selectedComplaint.priority === "critical"}
                   >
-                    {getPriorityConfig(selectedComplaint.priority).label} Priority
+                    {t("process.ai.prioritySuffix", { priority: t(`priority.${getPriorityConfig(selectedComplaint.priority).id}`) })}
                   </Badge>
                   <Badge variant="accent" size="md">
-                    {CATEGORIES.find((c) => c.id === selectedComplaint.category)?.label}
+                    {t(`cat.${selectedComplaint.category}`)}
                   </Badge>
                   <Badge variant="default" size="md">
-                    {STATUSES.find((s) => s.id === selectedComplaint.status)?.label}
+                    {t(`status.${selectedComplaint.status}`)}
                   </Badge>
                 </div>
 
                 <div className="p-3 rounded-xl bg-bg-primary border border-border mt-3">
-                  <p className="text-xs text-text-muted uppercase tracking-wide mb-1">Original Complaint</p>
+                  <p className="text-xs text-text-muted uppercase tracking-wide mb-1">{t("admin.modal.original")}</p>
                   <p className="text-sm text-text-primary leading-relaxed">{selectedComplaint.rawText}</p>
                 </div>
 
                 {selectedComplaint.summary && (
                   <div className="p-3 rounded-xl bg-accent/5 border border-accent/20 mt-3">
-                    <p className="text-xs text-accent uppercase tracking-wide mb-1">AI Summary</p>
+                    <p className="text-xs text-accent uppercase tracking-wide mb-1">{t("admin.modal.aiSummary")}</p>
                     <p className="text-sm text-text-primary leading-relaxed">{selectedComplaint.summary}</p>
                   </div>
                 )}
 
                 <div className="flex gap-4 mt-3 text-xs text-text-muted">
-                  <span>🗳️ {selectedComplaint.communityVotes} community votes</span>
-                  <span>🛡️ Trust score: {selectedComplaint.genuinenessScore}/100</span>
+                  <span>{t("admin.modal.votes", { count: selectedComplaint.communityVotes })}</span>
+                  <span>{t("admin.modal.trustScore", { score: selectedComplaint.genuinenessScore })}</span>
                 </div>
 
                 {selectedComplaint.mediaUrls.length > 0 && (
@@ -756,7 +756,7 @@ function AdminDashboard() {
                   <div className="p-3 rounded-xl bg-bg-elevated border border-border mt-3 flex items-start gap-3">
                     <MapPin size={20} className="text-accent shrink-0 mt-0.5" />
                     <div className="flex-1">
-                      <p className="text-sm font-semibold text-text-primary mb-1">Incident Location</p>
+                      <p className="text-sm font-semibold text-text-primary mb-1">{t("admin.modal.location")}</p>
                       <p className="text-sm text-text-secondary">{selectedComplaint.location}</p>
                       <a 
                         href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(selectedComplaint.location)}`} 
@@ -764,7 +764,7 @@ function AdminDashboard() {
                         rel="noreferrer"
                         className="text-xs text-accent hover:underline font-medium mt-2 inline-block"
                       >
-                        View on Google Maps ↗
+                        {t("admin.modal.mapsLink")}
                       </a>
                     </div>
                   </div>
@@ -773,11 +773,11 @@ function AdminDashboard() {
 
               {/* Timeline */}
               {loadingTimeline ? (
-                <p className="text-xs text-text-muted">Loading timeline...</p>
+                <p className="text-xs text-text-muted">{t("admin.modal.loadingTl")}</p>
               ) : selectedComplaint.timeline.length > 0 && (
                 <div>
                   <h4 className="font-semibold mb-3 flex items-center gap-2">
-                    <Clock size={16} className="text-accent" /> Timeline
+                    <Clock size={16} className="text-accent" /> {t("admin.modal.timeline")}
                   </h4>
                   <Timeline steps={buildTimelineSteps(selectedComplaint)} />
                 </div>
@@ -786,42 +786,42 @@ function AdminDashboard() {
               {/* Action panel */}
               <div className="border-t border-border pt-4">
                 <h4 className="font-semibold mb-3 flex items-center gap-2">
-                  <MessageSquarePlus size={16} className="text-accent" /> Take Action
+                  <MessageSquarePlus size={16} className="text-accent" /> {t("admin.modal.takeAction")}
                 </h4>
 
                 <div className="space-y-3">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="text-sm text-text-secondary mb-1 block">Assign Official</label>
+                      <label className="text-sm text-text-secondary mb-1 block">{t("admin.modal.assignOfficial")}</label>
                       <select
                         value={selectedOfficer}
                         onChange={(e) => setSelectedOfficer(e.target.value)}
                         className="w-full bg-bg-elevated border border-border rounded-xl px-3 py-2.5 text-sm text-text-primary"
                       >
-                        <option value="">Select official...</option>
+                        <option value="">{t("admin.modal.selectOfficial")}</option>
                         {assignees.map((o) => (
                           <option key={o.id} value={o.id}>{o.name} ({o.role})</option>
                         ))}
                       </select>
                     </div>
                     <div>
-                      <label className="text-sm text-text-secondary mb-1 block">Update Status</label>
+                      <label className="text-sm text-text-secondary mb-1 block">{t("admin.modal.updateStatus")}</label>
                       <select
                         value={selectedStatus}
                         onChange={(e) => setSelectedStatus(e.target.value as ComplaintStatus)}
                         className="w-full bg-bg-elevated border border-border rounded-xl px-3 py-2.5 text-sm text-text-primary"
                       >
-                        <option value="">Select status...</option>
+                        <option value="">{t("admin.modal.selectStatus")}</option>
                         {STATUSES.map((s) => (
-                          <option key={s.id} value={s.id}>{s.label}</option>
+                          <option key={s.id} value={s.id}>{t(`status.${s.id}`)}</option>
                         ))}
                       </select>
                     </div>
                   </div>
 
                   <Textarea
-                    label="Action Note"
-                    placeholder="Describe the action being taken..."
+                    label={t("admin.modal.actionNote")}
+                    placeholder={t("admin.modal.actionNotePh")}
                     value={actionNote}
                     onChange={(e) => setActionNote(e.target.value)}
                     className="min-h-[80px]"
@@ -834,8 +834,8 @@ function AdminDashboard() {
                       className="overflow-hidden"
                     >
                       <Input
-                        label="Proof of Action (Required for Resolution)"
-                        placeholder="Image URL or Document Link (e.g., https://img.com/resolved.jpg)"
+                        label={t("admin.modal.proofLabel")}
+                        placeholder={t("admin.modal.proofPh")}
                         value={proofUrl}
                         onChange={(e) => setProofUrl(e.target.value)}
                         className="w-full"
@@ -856,7 +856,7 @@ function AdminDashboard() {
                       size="md"
                       onClick={() => { setSelectedComplaint(null); setActionNote(""); setModalError(""); }}
                     >
-                      Cancel
+                      {t("common.cancel")}
                     </Button>
                     <Button
                       size="md"
@@ -865,7 +865,7 @@ function AdminDashboard() {
                       disabled={!actionNote.trim() && !selectedStatus && !selectedOfficer && !proofUrl.trim()}
                       icon={<Send size={16} />}
                     >
-                      Update Complaint
+                      {t("admin.modal.updateBtn")}
                     </Button>
                   </div>
                 </div>
@@ -878,8 +878,8 @@ function AdminDashboard() {
         <Modal
           open={showFaceModal}
           onClose={() => { setShowFaceModal(false); setIssuedFaceCode(null); setFaceCodeError(""); }}
-          title="Admin Face Security"
-          description="Change your enrolled face or generate a backup recovery code"
+          title={t("admin.faceModal.title")}
+          description={t("admin.faceModal.desc")}
           size="md"
         >
           <div className="space-y-4">
@@ -888,14 +888,14 @@ function AdminDashboard() {
                 <ShieldCheck size={18} className="text-accent" />
                 <div>
                   <p className="text-sm font-medium text-text-primary">
-                    {faceStatus?.enrolled ? "Face ID Enrolled" : "Checking status…"}
+                    {faceStatus?.enrolled ? t("admin.faceModal.enrolled") : t("admin.faceModal.checking")}
                   </p>
                   {faceStatus?.enrolledAt && (
-                    <p className="text-xs text-text-muted">Enrolled {formatDateTime(faceStatus.enrolledAt)}</p>
+                    <p className="text-xs text-text-muted">{t("admin.faceModal.enrolledAt", { date: formatDateTime(faceStatus.enrolledAt) })}</p>
                   )}
                 </div>
               </div>
-              <Badge variant="accent" size="sm">Encrypted</Badge>
+              <Badge variant="accent" size="sm">{t("admin.faceModal.encrypted")}</Badge>
             </div>
 
             {faceCodeError && (
@@ -910,7 +910,7 @@ function AdminDashboard() {
                 icon={<ScanFace size={15} />}
                 onClick={() => { void generateFaceCode("replace"); }}
               >
-                Change Face Code
+                {t("admin.faceModal.changeCode")}
               </Button>
               <Button
                 variant="outline"
@@ -919,7 +919,7 @@ function AdminDashboard() {
                 icon={<KeyRound size={15} />}
                 onClick={() => { void generateFaceCode("login"); }}
               >
-                Backup Recovery Code
+                {t("admin.faceModal.backupCode")}
               </Button>
             </div>
 
@@ -928,8 +928,8 @@ function AdminDashboard() {
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold uppercase tracking-wide text-accent">
                     {issuedFaceCode.purpose === "replace"
-                      ? "10-Digit Face Replacement Code"
-                      : "10-Digit Backup Recovery Code"}
+                      ? t("admin.faceModal.replaceCodeLabel")
+                      : t("admin.faceModal.backupCodeLabel")}
                   </span>
                   <button
                     type="button"
@@ -940,18 +940,19 @@ function AdminDashboard() {
                     className="inline-flex items-center gap-1 text-xs text-accent hover:underline"
                   >
                     {copiedCode ? <Check size={13} /> : <Copy size={13} />}
-                    {copiedCode ? "Copied" : "Copy"}
+                    {copiedCode ? t("common.copied") : t("common.copy")}
                   </button>
                 </div>
                 <code className="block w-full p-2.5 rounded-lg bg-bg-primary border border-border font-mono text-sm text-text-primary break-all select-all">
                   {issuedFaceCode.code}
                 </code>
                 <p className="text-xs text-text-muted">
-                  Single-use code{issuedFaceCode.expiresAt ? ` · expires ${formatDateTime(issuedFaceCode.expiresAt)}` : ""}. Keep it private.
+                  {t("admin.faceModal.singleUse")}
+                  {issuedFaceCode.expiresAt ? ` · ${t("admin.faceModal.expires", { date: formatDateTime(issuedFaceCode.expiresAt) })}` : ""}. {t("admin.faceModal.keepPrivate")}
                 </p>
                 {issuedFaceCode.purpose === "replace" && issuedFaceCode.tempToken && (
                   <Button className="w-full" size="md" icon={<ScanFace size={16} />} onClick={launchFaceReplacement}>
-                    Copy Code &amp; Go to Change Face
+                    {t("admin.faceModal.launchReplace")}
                   </Button>
                 )}
               </div>
@@ -963,14 +964,14 @@ function AdminDashboard() {
         <Modal
           open={!!rejectTarget}
           onClose={() => { setRejectTarget(null); setRejectReason(""); }}
-          title={rejectTarget ? `Reject ${rejectTarget.id}` : "Reject Complaint"}
-          description="Provide a clear reason for rejecting this submission"
+          title={rejectTarget ? t("admin.rejectModal.title", { id: rejectTarget.id }) : t("admin.rejectModal.titleDefault")}
+          description={t("admin.rejectModal.desc")}
           size="sm"
         >
           <form onSubmit={submitReject} className="space-y-4">
             <Textarea
-              label="Rejection Reason"
-              placeholder="Explain why this submission is rejected..."
+              label={t("admin.rejectModal.reasonLabel")}
+              placeholder={t("admin.rejectModal.reasonPh")}
               value={rejectReason}
               onChange={(e) => setRejectReason(e.target.value)}
               className="min-h-[96px]"
@@ -978,10 +979,10 @@ function AdminDashboard() {
             />
             <div className="flex justify-end gap-2">
               <Button type="button" variant="secondary" size="sm" onClick={() => { setRejectTarget(null); setRejectReason(""); }}>
-                Cancel
+                {t("common.cancel")}
               </Button>
               <Button type="submit" variant="danger" size="sm" loading={isRejecting} disabled={!rejectReason.trim()}>
-                Confirm Reject
+                {t("admin.rejectModal.confirm")}
               </Button>
             </div>
           </form>

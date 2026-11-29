@@ -4,9 +4,11 @@ import * as React from "react";
 import { Moon, Sun } from "lucide-react";
 import { useTheme } from "next-themes";
 import { IconButton } from "@/components/ui/IconButton";
+import { useI18n } from "@/lib/i18n/I18nContext";
 
 export function ThemeToggle() {
   const { resolvedTheme, setTheme } = useTheme();
+  const { t } = useI18n();
   const mounted = React.useSyncExternalStore(
     () => () => {},
     () => true,
@@ -15,7 +17,7 @@ export function ThemeToggle() {
 
   if (!mounted) {
     return (
-      <IconButton variant="ghost" size="md" label="Toggle theme">
+      <IconButton variant="ghost" size="md" label={t("common.toggleTheme")}>
         <div className="w-[1.2rem] h-[1.2rem]" />
       </IconButton>
     );
@@ -27,7 +29,7 @@ export function ThemeToggle() {
     <IconButton
       variant="ghost"
       size="md"
-      label="Toggle theme"
+      label={t("common.toggleTheme")}
       onClick={() => setTheme(isDark ? "light" : "dark")}
       className="relative flex items-center justify-center overflow-hidden"
     >

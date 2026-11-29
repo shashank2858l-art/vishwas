@@ -25,34 +25,36 @@ export function generatePin(): string {
    DATE / TIME FORMATTERS
    ============================================ */
 
-export function formatDate(dateString: string): string {
+export function formatDate(dateString: string, locale = "en-IN"): string {
   const date = new Date(dateString);
-  return date.toLocaleDateString("en-IN", {
+  if (Number.isNaN(date.getTime())) return dateString;
+  return date.toLocaleDateString(locale, {
     day: "numeric",
     month: "short",
     year: "numeric",
   });
 }
 
-export function formatTime(dateString: string): string {
+export function formatTime(dateString: string, locale = "en-IN"): string {
   const date = new Date(dateString);
-  return date.toLocaleTimeString("en-IN", {
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleTimeString(locale, {
     hour: "2-digit",
     minute: "2-digit",
   });
 }
 
-export function formatDateTime(dateString: string): string {
-  return `${formatDate(dateString)}, ${formatTime(dateString)}`;
+export function formatDateTime(dateString: string, locale = "en-IN"): string {
+  return `${formatDate(dateString, locale)}, ${formatTime(dateString, locale)}`;
 }
 
-export function timeAgo(dateString: string): string {
+export function timeAgo(dateString: string, locale = "en-IN"): string {
   const seconds = Math.floor((Date.now() - new Date(dateString).getTime()) / 1000);
   if (seconds < 60) return "Just now";
   if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`;
   if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`;
   if (seconds < 604800) return `${Math.floor(seconds / 86400)}d ago`;
-  return formatDate(dateString);
+  return formatDate(dateString, locale);
 }
 
 /* ============================================

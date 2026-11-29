@@ -99,6 +99,7 @@ export function Navbar() {
                 <button
                   data-no-translate="true"
                   onClick={() => setLangMenuOpen(!langMenuOpen)}
+                  suppressHydrationWarning
                   className="bg-transparent flex items-center gap-1 text-sm font-medium text-text-primary cursor-pointer hover:text-accent transition-colors"
                 >
                   {LANGUAGES.find(l => l.code === language)?.localName || "English"}
@@ -154,16 +155,17 @@ export function Navbar() {
                       </span>
                       {isAdmin && (
                         <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-accent/10 text-accent">
-                          Admin
+                          {t("nav.admin")}
                         </span>
                       )}
                     </div>
                     <button
                       onClick={handleLogout}
+                      suppressHydrationWarning
                       className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-medium text-text-secondary hover:text-danger hover:bg-danger/5 transition-all"
                     >
                       <LogOut size={16} />
-                      <span className="hidden lg:inline">Logout</span>
+                      <span className="hidden lg:inline">{t("nav.logout")}</span>
                     </button>
                   </div>
                 ) : (
@@ -173,13 +175,13 @@ export function Navbar() {
                       className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-medium text-text-secondary hover:text-accent hover:bg-accent/5 transition-all"
                     >
                       <LogIn size={16} />
-                      Login
+                      {t("nav.login")}
                     </Link>
                     <Link
                       href="/register"
                       className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-semibold bg-accent text-white hover:bg-accent-hover transition-all"
                     >
-                      Sign Up
+                      {t("nav.signup")}
                     </Link>
                   </div>
                 )}
@@ -188,7 +190,7 @@ export function Navbar() {
 
             {/* Mobile toggle */}
             <IconButton
-              label={mobileOpen ? "Close menu" : "Open menu"}
+              label={mobileOpen ? t("nav.closeMenu") : t("nav.openMenu")}
               variant="ghost"
               size="md"
               className="md:hidden"
@@ -257,7 +259,7 @@ export function Navbar() {
                       className="w-full flex items-center gap-2 px-4 py-3 rounded-xl text-sm font-medium text-danger hover:bg-danger/5 transition-all"
                     >
                       <LogOut size={18} />
-                      Sign Out
+                      {t("nav.signOut")}
                     </button>
                   </div>
                 ) : (
@@ -268,14 +270,14 @@ export function Navbar() {
                       className="w-full flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-sm font-medium border border-border text-text-primary hover:bg-bg-surface transition-all"
                     >
                       <LogIn size={18} />
-                      Login
+                      {t("nav.login")}
                     </Link>
                     <Link
                       href="/register"
                       onClick={() => setMobileOpen(false)}
                       className="w-full flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-sm font-semibold bg-accent text-white hover:bg-accent-hover transition-all"
                     >
-                      Sign Up
+                      {t("nav.signup")}
                     </Link>
                   </div>
                 )}

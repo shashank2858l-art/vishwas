@@ -37,6 +37,7 @@ const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(
         ref={ref}
         aria-label={label}
         title={label}
+        suppressHydrationWarning
         className={cn(
           "inline-flex items-center justify-center rounded-xl transition-all duration-200 cursor-pointer",
           "disabled:opacity-50 disabled:cursor-not-allowed",

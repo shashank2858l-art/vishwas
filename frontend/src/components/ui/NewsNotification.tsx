@@ -2,9 +2,9 @@
 
 import { useState, useEffect, useRef } from "react";
 import { Bell, Newspaper, ExternalLink, Loader2, AlertCircle } from "lucide-react";
-import { formatDistanceToNow } from "date-fns";
 import { motion, AnimatePresence } from "framer-motion";
 import { cn } from "@/lib/utils";
+import { useI18n } from "@/lib/i18n/I18nContext";
 
 interface NewsItem {
   title: string;
@@ -15,6 +15,7 @@ interface NewsItem {
 }
 
 export function NewsNotification() {
+  const { t, formatRelativeTime } = useI18n();
   const [isOpen, setIsOpen] = useState(false);
   const [news, setNews] = useState<NewsItem[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -52,7 +53,7 @@ export function NewsNotification() {
       }
     } catch (err) {
       console.error(err);
-      setError("Failed to load current affairs. Please try again later.");
+      setError("ERROR");
     } finally {
       setIsLoading(false);
     }
@@ -81,7 +82,8 @@ export function NewsNotification() {
       <button
         onClick={handleOpen}
         className="relative p-2 rounded-full hover:bg-bg-elevated transition-colors text-text-secondary hover:text-text-primary"
-        aria-label="Current Affairs"
+        aria-label={t("news.aria")}
+        suppressHydrationWarning
       >
         <Bell size={20} />
         {unreadCount > 0 && (
@@ -103,26 +105,26 @@ export function NewsNotification() {
             <div className="p-4 border-b border-border flex justify-between items-center bg-bg-surface">
               <div className="flex items-center gap-2 text-text-primary">
                 <Newspaper size={18} className="text-accent" />
-                <h3 className="font-semibold">Current Affairs</h3>
+                <h3 className="font-semibold">{t("news.title")}</h3>
               </div>
-              <span className="text-xs text-text-muted">India News</span>
+              <span className="text-xs text-text-muted">{t("news.subtitle")}</span>
             </div>
 
             <div className="max-h-[400px] overflow-y-auto">
               {isLoading && news.length === 0 ? (
                 <div className="flex flex-col items-center justify-center p-8 text-text-muted">
                   <Loader2 size={24} className="animate-spin mb-2 text-accent" />
-                  <p className="text-sm">Fetching latest updates...</p>
+                  <p className="text-sm">{t("news.loading")}</p>
                 </div>
               ) : error && news.length === 0 ? (
                 <div className="flex flex-col items-center justify-center p-8 text-danger">
                   <AlertCircle size={24} className="mb-2" />
-                  <p className="text-sm text-center">{error}</p>
+                  <p className="text-sm text-center">{t("news.error")}</p>
                 </div>
               ) : news.length === 0 ? (
                 <div className="flex flex-col items-center justify-center p-8 text-text-muted">
                   <Newspaper size={24} className="mb-2 opacity-50" />
-                  <p className="text-sm">No recent updates</p>
+                  <p className="text-sm">{t("news.empty")}</p>
                 </div>
               ) : (
                 <div className="divide-y divide-border">
@@ -145,7 +147,7 @@ export function NewsNotification() {
                       <div className="flex justify-between items-center text-[11px] text-text-muted">
                         <span className="font-medium">{item.source}</span>
                         <div className="flex items-center gap-1">
-                          <span>{formatDistanceToNow(new Date(item.publishedAt), { addSuffix: true })}</span>
+                          <span>{formatRelativeTime(item.publishedAt)}</span>
                           <ExternalLink size={10} className="opacity-0 group-hover:opacity-100 transition-opacity" />
                         </div>
                       </div>
@@ -157,7 +159,7 @@ export function NewsNotification() {
             
             <div className="p-2 border-t border-border bg-bg-surface text-center">
               <span className="text-[10px] text-text-muted uppercase tracking-wider font-semibold">
-                Powered by Google News
+                {t("news.poweredBy")}
               </span>
             </div>
           </motion.div>

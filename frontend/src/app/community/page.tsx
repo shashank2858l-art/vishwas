@@ -33,6 +33,7 @@ import { useI18n } from "@/lib/i18n/I18nContext";
    ANIMATED COUNTER
    ============================================ */
 function AnimatedNumber({ value }: { value: number }) {
+  const { formatNumber } = useI18n();
   return (
     <motion.span
       key={value}
@@ -41,7 +42,7 @@ function AnimatedNumber({ value }: { value: number }) {
       transition={{ type: "spring", stiffness: 300, damping: 25 }}
       className="tabular-nums"
     >
-      {value.toLocaleString()}
+      {formatNumber(value)}
     </motion.span>
   );
 }
@@ -135,6 +136,7 @@ function TopIssueRow({
   rank: number;
   onSelect: () => void;
 }) {
+  const { t } = useI18n();
   const category = CATEGORIES.find((c) => c.id === complaint.category);
 
   return (
@@ -164,7 +166,7 @@ function TopIssueRow({
         <div className="flex items-center gap-2 mt-1.5">
           <span className="inline-flex items-center gap-1 text-xs text-text-muted">
             <MapPin size={10} />
-            {complaint.location || category?.label || "Unknown"}
+            {complaint.location || (category ? t(`cat.${category.id}`) : t("common.unknown"))}
           </span>
           <span className="text-text-muted text-xs">•</span>
           <span className="inline-flex items-center gap-1 text-xs text-rose-500 font-medium">
@@ -188,7 +190,7 @@ export default function CommunityFeedPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [voteNotice, setVoteNotice] = useState("");
   const [showBackToTop, setShowBackToTop] = useState(false);
-  const { t } = useI18n();
+  const { t, tp } = useI18n();
 
   const loadComplaints = useCallback(async () => {
     setIsLoading(true);
@@ -211,11 +213,11 @@ export default function CommunityFeedPage() {
         setComplaints(mapped);
       }
     } catch (err) {
-      setLoadError(err instanceof Error ? err.message : "Failed to load community feed");
+      setLoadError(err instanceof Error ? err.message : t("comm.loadErrorDefault"));
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -254,7 +256,7 @@ export default function CommunityFeedPage() {
       setVoteNotice(
         err instanceof Error
           ? err.message
-          : "Sign in to vote, or you may have already voted on this complaint."
+          : t("track.voteError")
       );
     }
   };
@@ -326,7 +328,7 @@ export default function CommunityFeedPage() {
             <div className="w-12 h-12 border-2 border-accent/20 rounded-full" />
             <div className="w-12 h-12 border-2 border-accent border-t-transparent rounded-full animate-spin absolute inset-0" />
           </div>
-          <p className="text-sm text-text-muted font-medium">Loading community feed...</p>
+          <p className="text-sm text-text-muted font-medium">{t("comm.loading")}</p>
         </motion.div>
       </div>
     );
@@ -342,10 +344,10 @@ export default function CommunityFeedPage() {
         >
           <Card variant="outline" padding="lg" className="max-w-md w-full text-center border-danger/30">
             <AlertTriangle size={40} className="text-danger mx-auto mb-4" />
-            <h2 className="text-lg font-semibold mb-2">Feed Error</h2>
+            <h2 className="text-lg font-semibold mb-2">{t("comm.feedError")}</h2>
             <p className="text-sm text-text-secondary mb-6">{loadError}</p>
             <Button onClick={loadComplaints} icon={<RefreshCw size={16} />}>
-              Retry
+              {t("common.retry")}
             </Button>
           </Card>
         </motion.div>
@@ -371,15 +373,14 @@ export default function CommunityFeedPage() {
                   <Megaphone size={20} className="text-accent" />
                 </div>
                 <Badge variant="accent" size="sm" pulse>
-                  Live Feed
+                  {t("comm.liveFeed")}
                 </Badge>
               </div>
               <h1 className="text-3xl sm:text-4xl font-display font-bold text-text-primary tracking-tight">
-                Community Pulse
+                {t("comm.pulseTitle")}
               </h1>
               <p className="text-text-secondary mt-2 max-w-lg text-base leading-relaxed">
-                Real voices. Real issues. Support the complaints that matter to your
-                community and help them reach the right authorities.
+                {t("comm.pulseDesc")}
               </p>
             </div>
 
@@ -387,18 +388,18 @@ export default function CommunityFeedPage() {
             <div className="grid grid-cols-3 gap-3 lg:min-w-[420px]">
               <StatCard
                 icon={Eye}
-                label="Total Issues"
+                label={t("comm.stat.total")}
                 value={complaints.length}
                 accent
               />
               <StatCard
                 icon={ArrowUp}
-                label="Total Votes"
+                label={t("comm.stat.votes")}
                 value={totalVotes}
               />
               <StatCard
                 icon={Shield}
-                label="Resolved"
+                label={t("comm.stat.resolved")}
                 value={resolvedCount}
               />
             </div>
@@ -423,7 +424,7 @@ export default function CommunityFeedPage() {
             />
             <input
               type="text"
-              placeholder="Search issues by keyword, location, or category..."
+              placeholder={t("comm.searchPh")}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="w-full pl-11 pr-4 py-3 bg-bg-elevated border border-border rounded-xl text-sm text-text-primary placeholder:text-text-muted focus:outline-none focus:border-accent focus:ring-1 focus:ring-accent/20 transition-all"
@@ -450,7 +451,7 @@ export default function CommunityFeedPage() {
                 }`}
               >
                 <Filter size={14} />
-                All
+                {t("common.all")}
                 <span
                   className={`text-xs px-1.5 py-0.5 rounded-full ${
                     !selectedCategory
@@ -464,7 +465,7 @@ export default function CommunityFeedPage() {
               {activeCategories.map((cat) => (
                 <CategoryChip
                   key={cat.id}
-                  category={cat}
+                  category={{ ...cat, label: t(`cat.${cat.id}`) }}
                   count={categoryCounts[cat.id] || 0}
                   isActive={selectedCategory === cat.id}
                   onClick={() =>
@@ -485,17 +486,17 @@ export default function CommunityFeedPage() {
             {voteNotice && (
               <div role="alert" className="mb-4 p-3 rounded-xl bg-warning/10 border border-warning/30 text-sm text-warning flex items-center justify-between gap-2">
                 <span>{voteNotice}</span>
-                <button type="button" onClick={() => setVoteNotice("")} className="text-xs underline shrink-0">Dismiss</button>
+                <button type="button" onClick={() => setVoteNotice("")} className="text-xs underline shrink-0">{t("common.dismiss")}</button>
               </div>
             )}
             {/* Feed Header */}
             <div className="flex items-center justify-between mb-4">
               <p className="text-sm text-text-muted font-medium">
                 {filteredComplaints.length === 0
-                  ? "No issues found"
-                  : `Showing ${filteredComplaints.length} issue${filteredComplaints.length !== 1 ? "s" : ""}`}
+                  ? t("comm.empty.title")
+                  : tp("comm.showingCountSingle", "comm.showingCount", filteredComplaints.length)}
                 {selectedCategory && (
-                  <span className="text-accent"> in {CATEGORIES.find(c => c.id === selectedCategory)?.label}</span>
+                  <span className="text-accent"> {t("comm.inCategory", { category: t(`cat.${selectedCategory}`) })}</span>
                 )}
               </p>
               <button
@@ -503,7 +504,7 @@ export default function CommunityFeedPage() {
                 className="flex items-center gap-1.5 text-xs text-text-muted hover:text-accent transition-colors cursor-pointer"
               >
                 <RefreshCw size={12} />
-                Refresh
+                {t("common.refresh")}
               </button>
             </div>
 
@@ -520,12 +521,12 @@ export default function CommunityFeedPage() {
                     <Users size={28} className="text-text-muted" />
                   </div>
                   <h3 className="text-xl font-bold text-text-primary mb-2">
-                    {searchQuery ? "No matching issues" : "No complaints yet"}
+                    {searchQuery ? t("comm.noMatching") : t("comm.empty.noneYet")}
                   </h3>
                   <p className="text-text-secondary max-w-sm mx-auto">
                     {searchQuery
-                      ? "Try adjusting your search terms or removing category filters."
-                      : "Be the first to raise an issue for your community."}
+                      ? t("comm.searchEmptyHint")
+                      : t("comm.empty.desc")}
                   </p>
                   {(searchQuery || selectedCategory) && (
                     <Button
@@ -537,7 +538,7 @@ export default function CommunityFeedPage() {
                         setSelectedCategory(null);
                       }}
                     >
-                      Clear Filters
+                      {t("common.clearFilters")}
                     </Button>
                   )}
                 </motion.div>
@@ -580,7 +581,7 @@ export default function CommunityFeedPage() {
                   <div className="flex items-center gap-2.5 px-5 py-4 border-b border-border bg-gradient-to-r from-amber-50/60 to-transparent">
                     <Flame size={18} className="text-amber-500" />
                     <h3 className="font-display font-bold text-text-primary">
-                      Most Supported
+                      {t("comm.mostSupported")}
                     </h3>
                   </div>
                   <div className="p-2">
@@ -607,7 +608,7 @@ export default function CommunityFeedPage() {
                   <div className="flex items-center gap-2.5 px-5 py-4 border-b border-border">
                     <BarChart3 size={18} className="text-accent" />
                     <h3 className="font-display font-bold text-text-primary">
-                      By Category
+                      {t("comm.byCategory")}
                     </h3>
                   </div>
                   <div className="p-4 space-y-3">
@@ -637,7 +638,7 @@ export default function CommunityFeedPage() {
                             <div className="flex items-center justify-between mb-1.5">
                               <span className="text-sm font-medium text-text-primary flex items-center gap-2">
                                 <span className={cat.color}>●</span>
-                                {cat.label}
+                                {t(`cat.${cat.id}`)}
                               </span>
                               <span className="text-xs text-text-muted tabular-nums">
                                 {count} ({pct}%)
@@ -671,29 +672,29 @@ export default function CommunityFeedPage() {
               >
                 <h3 className="font-display font-bold text-text-primary mb-3 flex items-center gap-2">
                   <Shield size={16} className="text-accent" />
-                  How It Works
+                  {t("comm.howItWorks")}
                 </h3>
                 <div className="space-y-3">
                   {[
                     {
                       step: "1",
-                      title: "Citizens report issues",
-                      desc: "Via voice, text, or AI assistant",
+                      title: t("comm.step1.title"),
+                      desc: t("comm.step1.desc"),
                     },
                     {
                       step: "2",
-                      title: "Community verifies",
-                      desc: "Vote to boost genuine complaints",
+                      title: t("comm.step2.title"),
+                      desc: t("comm.step2.desc"),
                     },
                     {
                       step: "3",
-                      title: "AI routes automatically",
-                      desc: "Complaints reach the right department",
+                      title: t("comm.step3.title"),
+                      desc: t("comm.step3.desc"),
                     },
                     {
                       step: "4",
-                      title: "Authorities act",
-                      desc: "Track progress transparently",
+                      title: t("comm.step4.title"),
+                      desc: t("comm.step4.desc"),
                     },
                   ].map((item) => (
                     <div key={item.step} className="flex gap-3">

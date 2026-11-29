@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { useAuth } from "@/lib/auth/AuthContext";
 import api from "@/services/api";
+import { useI18n } from "@/lib/i18n/I18nContext";
 
 interface CreateFundraiserFormProps {
   onSuccess?: () => void;
@@ -16,6 +17,7 @@ interface CreateFundraiserFormProps {
 export function CreateFundraiserForm({ onSuccess }: CreateFundraiserFormProps = {}) {
   const router = useRouter();
   const { user } = useAuth();
+  const { t } = useI18n();
   
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
@@ -37,7 +39,7 @@ export function CreateFundraiserForm({ onSuccess }: CreateFundraiserFormProps = 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) {
-      setError("You must be logged in to create a fundraiser.");
+      setError(t("support.form.loginErr"));
       return;
     }
     
@@ -83,7 +85,7 @@ export function CreateFundraiserForm({ onSuccess }: CreateFundraiserFormProps = 
       }
       
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to create fundraiser");
+      setError(err instanceof Error ? err.message : t("support.form.createErr"));
     } finally {
       setLoading(false);
     }
@@ -93,12 +95,12 @@ export function CreateFundraiserForm({ onSuccess }: CreateFundraiserFormProps = 
     return (
       <Card variant="outline" padding="lg" className="text-center max-w-2xl mx-auto">
         <Heart className="mx-auto text-text-muted mb-4" size={48} />
-        <h2 className="text-xl font-bold text-text-primary mb-2">Login Required</h2>
+        <h2 className="text-xl font-bold text-text-primary mb-2">{t("support.form.loginTitle")}</h2>
         <p className="text-text-secondary mb-6">
-          You need an account to verify your identity and start a fundraiser.
+          {t("support.form.loginDesc")}
         </p>
         <Button variant="primary" onClick={() => router.push("/login")}>
-          Sign In / Register
+          {t("support.form.signInBtn")}
         </Button>
       </Card>
     );
@@ -108,9 +110,9 @@ export function CreateFundraiserForm({ onSuccess }: CreateFundraiserFormProps = 
     return (
       <Card variant="outline" padding="lg" className="text-center max-w-2xl mx-auto border-success bg-success/5">
         <CheckCircle2 className="mx-auto text-success mb-4" size={48} />
-        <h2 className="text-2xl font-bold text-text-primary mb-2">Fundraiser Created!</h2>
+        <h2 className="text-2xl font-bold text-text-primary mb-2">{t("support.form.createdTitle")}</h2>
         <p className="text-text-secondary mb-6">
-          Your community support request is now live. Others can securely donate via the UPI ID provided.
+          {t("support.form.createdDesc")}
         </p>
       </Card>
     );
@@ -119,9 +121,9 @@ export function CreateFundraiserForm({ onSuccess }: CreateFundraiserFormProps = 
   return (
     <Card variant="outline" padding="lg" className="max-w-2xl mx-auto">
       <div className="mb-6">
-        <h2 className="text-2xl font-bold mb-2">Start a Fundraiser</h2>
+        <h2 className="text-2xl font-bold mb-2">{t("support.form.title")}</h2>
         <p className="text-text-secondary">
-          Request direct community funding for a critical need. Be transparent and clear.
+          {t("support.form.subtitle")}
         </p>
       </div>
 
@@ -134,9 +136,9 @@ export function CreateFundraiserForm({ onSuccess }: CreateFundraiserFormProps = 
 
       <form onSubmit={handleSubmit} className="space-y-6">
         <Input
-          label="Campaign Title"
+          label={t("support.form.campaignTitle")}
           name="title"
-          placeholder="e.g., Urgent medical funds for surgery"
+          placeholder={t("support.form.campaignTitlePh")}
           value={formData.title}
           onChange={handleChange}
           required
@@ -144,7 +146,7 @@ export function CreateFundraiserForm({ onSuccess }: CreateFundraiserFormProps = 
 
         <div>
           <label className="block text-sm font-medium text-text-primary mb-1">
-            Category
+            {t("support.form.category")}
           </label>
           <select
             name="category"
@@ -153,23 +155,23 @@ export function CreateFundraiserForm({ onSuccess }: CreateFundraiserFormProps = 
             className="w-full h-12 px-4 rounded-xl border border-border bg-bg-surface text-text-primary outline-none focus:border-accent focus:ring-1 focus:ring-accent transition-all"
             required
           >
-            <option value="medical">Medical Emergency</option>
-            <option value="education">Education Support</option>
-            <option value="community">Community &amp; NGO Trust</option>
-            <option value="loan">Loan Relief</option>
-            <option value="relief">Disaster Relief</option>
-            <option value="other">Other Need</option>
+            <option value="medical">{t("support.form.cat.medical")}</option>
+            <option value="education">{t("support.form.cat.education")}</option>
+            <option value="community">{t("support.form.cat.community")}</option>
+            <option value="loan">{t("support.form.cat.loan")}</option>
+            <option value="relief">{t("support.form.cat.relief")}</option>
+            <option value="other">{t("support.form.cat.other")}</option>
           </select>
         </div>
 
         <div>
           <label className="block text-sm font-medium text-text-primary mb-1">
-            Detailed Description
+            {t("support.form.descLabel")}
           </label>
           <textarea
             name="description"
             rows={4}
-            placeholder="Explain the situation, why you need funds, and how they will be used..."
+            placeholder={t("support.form.descPh")}
             value={formData.description}
             onChange={handleChange}
             className="w-full p-4 rounded-xl border border-border bg-bg-surface text-text-primary outline-none focus:border-accent focus:ring-1 focus:ring-accent transition-all resize-y"
@@ -179,7 +181,7 @@ export function CreateFundraiserForm({ onSuccess }: CreateFundraiserFormProps = 
 
         <div>
           <label className="block text-sm font-medium text-text-primary mb-1">
-            Campaign Image
+            {t("support.form.imageLabel")}
           </label>
           {imageFile ? (
             <div className="relative rounded-xl overflow-hidden border border-border bg-bg-surface h-48 flex items-center justify-center">
@@ -187,7 +189,7 @@ export function CreateFundraiserForm({ onSuccess }: CreateFundraiserFormProps = 
               <img src={URL.createObjectURL(imageFile)} alt="Preview" className="w-full h-full object-cover opacity-50" />
               <div className="absolute inset-0 flex flex-col items-center justify-center">
                 <Button variant="outline" size="sm" onClick={() => setImageFile(null)} icon={<X size={16} />}>
-                  Remove Image
+                  {t("support.form.removeImg")}
                 </Button>
               </div>
             </div>
@@ -195,8 +197,8 @@ export function CreateFundraiserForm({ onSuccess }: CreateFundraiserFormProps = 
             <label className="flex flex-col items-center justify-center w-full h-32 border-2 border-dashed border-border rounded-xl bg-bg-surface hover:bg-bg-elevated cursor-pointer transition-colors">
               <div className="flex flex-col items-center justify-center pt-5 pb-6 text-text-muted hover:text-accent transition-colors">
                 <UploadCloud className="w-8 h-8 mb-2" />
-                <p className="text-sm font-medium">Click to upload image</p>
-                <p className="text-xs text-text-secondary mt-1">JPEG, PNG up to 10MB</p>
+                <p className="text-sm font-medium">{t("support.form.uploadClick")}</p>
+                <p className="text-xs text-text-secondary mt-1">{t("support.form.uploadHint")}</p>
               </div>
               <input 
                 type="file" 
@@ -214,19 +216,19 @@ export function CreateFundraiserForm({ onSuccess }: CreateFundraiserFormProps = 
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           <Input
-            label="Goal Amount (₹)"
+            label={t("support.form.goalLabel")}
             name="goalAmount"
             type="number"
             min="100"
-            placeholder="e.g., 50000"
+            placeholder={t("support.form.goalPh")}
             value={formData.goalAmount}
             onChange={handleChange}
             required
           />
           <Input
-            label="Your UPI ID"
+            label={t("support.form.upiLabel")}
             name="upiId"
-            placeholder="e.g., name@bank"
+            placeholder={t("support.form.upiPh")}
             value={formData.upiId}
             onChange={handleChange}
             required
@@ -242,10 +244,10 @@ export function CreateFundraiserForm({ onSuccess }: CreateFundraiserFormProps = 
             loading={loading}
             icon={<Heart size={18} />}
           >
-            Submit Fundraiser
+            {t("support.form.submitBtn")}
           </Button>
           <p className="text-center text-xs text-text-muted mt-4">
-            By submitting, you agree to the VISHWAS Trust terms. Fraudulent requests will be permanently banned.
+            {t("support.form.terms")}
           </p>
         </div>
       </form>

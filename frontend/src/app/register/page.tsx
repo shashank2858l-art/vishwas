@@ -9,10 +9,12 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Input } from "@/components/ui/Input";
 import { useAuth } from "@/lib/auth/AuthContext";
+import { useI18n } from "@/lib/i18n/I18nContext";
 
 export default function RegisterPage() {
   const router = useRouter();
   const { signup } = useAuth();
+  const { t } = useI18n();
 
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -36,7 +38,7 @@ export default function RegisterPage() {
       await signup({ name, email, phone: phone || undefined, password });
       router.push("/");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Registration failed");
+      setError(err instanceof Error ? err.message : t("auth.register.failed"));
     } finally {
       setIsLoading(false);
     }
@@ -56,10 +58,10 @@ export default function RegisterPage() {
             <ShieldCheck size={32} className="text-accent" />
           </div>
           <h1 className="font-display text-3xl font-bold text-text-primary mb-2">
-            Join VISHWAS
+            {t("auth.register.title")}
           </h1>
           <p className="text-text-secondary">
-            Create your account to report and track issues
+            {t("auth.register.subtitle")}
           </p>
         </div>
 
@@ -79,8 +81,8 @@ export default function RegisterPage() {
 
             <Input
               inputSize="lg"
-              label="Full Name"
-              placeholder="Your full name"
+              label={t("auth.register.nameLabel")}
+              placeholder={t("auth.register.namePlaceholder")}
               value={name}
               onChange={(e) => setName(e.target.value)}
               icon={<User size={18} />}
@@ -89,9 +91,9 @@ export default function RegisterPage() {
 
             <Input
               inputSize="lg"
-              label="Email"
+              label={t("auth.login.emailLabel")}
               type="email"
-              placeholder="you@example.com"
+              placeholder={t("auth.login.emailPlaceholder")}
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               icon={<Mail size={18} />}
@@ -100,9 +102,9 @@ export default function RegisterPage() {
 
             <Input
               inputSize="lg"
-              label="Phone (Optional)"
+              label={t("auth.register.phoneLabel")}
               type="tel"
-              placeholder="+91 98765 43210"
+              placeholder={t("auth.register.phonePlaceholder")}
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
               icon={<Phone size={18} />}
@@ -111,17 +113,18 @@ export default function RegisterPage() {
             <div className="relative">
               <Input
                 inputSize="lg"
-                label="Password"
+                label={t("auth.login.passwordLabel")}
                 type={showPassword ? "text" : "password"}
-                placeholder="Minimum 6 characters"
+                placeholder={t("auth.register.passPlaceholder")}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 icon={<Lock size={18} />}
                 required
-                hint={password && password.length < 6 ? "Must be at least 6 characters" : undefined}
+                hint={password && password.length < 6 ? t("auth.register.passHint") : undefined}
               />
               <button
                 type="button"
+                aria-label={showPassword ? t("auth.login.hidePass") : t("auth.login.showPass")}
                 onClick={() => setShowPassword(!showPassword)}
                 className="absolute right-3 top-9 p-1 text-text-muted hover:text-text-primary transition-colors"
               >
@@ -131,14 +134,14 @@ export default function RegisterPage() {
 
             <Input
               inputSize="lg"
-              label="Confirm Password"
+              label={t("auth.register.confirmLabel")}
               type="password"
-              placeholder="Re-enter your password"
+              placeholder={t("auth.register.confirmPlaceholder")}
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
               icon={<Lock size={18} />}
               required
-              hint={confirmPassword && !passwordsMatch ? "Passwords do not match" : undefined}
+              hint={confirmPassword && !passwordsMatch ? t("auth.register.mismatch") : undefined}
             />
 
             <Button
@@ -149,7 +152,7 @@ export default function RegisterPage() {
               icon={<UserPlus size={20} />}
               className="w-full"
             >
-              Create Account
+              {t("auth.register.submitBtn")}
             </Button>
           </form>
         </Card>
@@ -157,17 +160,17 @@ export default function RegisterPage() {
         {/* Footer */}
         <div className="text-center mt-6">
           <p className="text-sm text-text-secondary">
-            Already have an account?{" "}
+            {t("auth.register.hasAccount")}{" "}
             <Link href="/login" className="text-accent font-semibold hover:underline">
-              Sign in
+              {t("auth.register.signIn")}
             </Link>
           </p>
           <p className="text-xs text-text-muted mt-2">
-            You can also{" "}
+            {t("auth.login.anonPrefix")}{" "}
             <Link href="/submit" className="text-accent hover:underline">
-              submit anonymously
+              {t("auth.login.anonLink")}
             </Link>{" "}
-            without an account.
+            {t("auth.login.anonSuffix")}
           </p>
         </div>
       </motion.div>

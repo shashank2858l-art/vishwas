@@ -3,31 +3,30 @@
 import { Quote } from "lucide-react";
 import { useI18n } from "@/lib/i18n/I18nContext";
 
-const testimonialsData = [
-  {
-    name: "Ramesh Kumar",
-    role: "Farmer, Rajasthan",
-    text: "Thanks to this platform, the broken handpump in our village was fixed within 48 hours. The anonymity gave me courage to report.",
-  },
-  {
-    name: "Priya Singh",
-    role: "Teacher, UP",
-    text: "I reported a missing teacher at the primary school. The authorities took action and now classes are running regularly. Truly empowering.",
-  },
-  {
-    name: "Abdul Rahman",
-    role: "Shopkeeper, MP",
-    text: "The road outside my shop was full of potholes for years. I posted a photo here, and the repair work started the very next week!",
-  },
-  {
-    name: "Sunita Devi",
-    role: "Social Worker, Bihar",
-    text: "A safe space to report ration delays without fear of the local dealers. This system is a blessing for poor families.",
-  },
-];
-
 export function Testimonials() {
   const { t } = useI18n();
+  const testimonialsData = [
+    {
+      name: t("testimonials.1.name"),
+      role: t("testimonials.1.role"),
+      text: t("testimonials.1.text"),
+    },
+    {
+      name: t("testimonials.2.name"),
+      role: t("testimonials.2.role"),
+      text: t("testimonials.2.text"),
+    },
+    {
+      name: t("testimonials.3.name"),
+      role: t("testimonials.3.role"),
+      text: t("testimonials.3.text"),
+    },
+    {
+      name: t("testimonials.4.name"),
+      role: t("testimonials.4.role"),
+      text: t("testimonials.4.text"),
+    },
+  ];
   // Duplicate array for infinite seamless looping
   const loopedTestimonials = [...testimonialsData, ...testimonialsData];
 
@@ -35,10 +34,10 @@ export function Testimonials() {
     <section className="py-12 bg-bg-primary border-t border-border overflow-hidden">
       <div className="max-w-7xl mx-auto px-4 mb-8 text-center">
         <h2 className="font-display text-3xl font-bold text-text-primary mb-2">
-          Citizen Voices
+          {t("testimonials.title")}
         </h2>
         <p className="text-sm text-text-secondary">
-          Real impact stories from across the country.
+          {t("testimonials.subtitle")}
         </p>
       </div>
 
@@ -48,7 +47,7 @@ export function Testimonials() {
         
         {/* Infinite Marquee Track */}
         <div className="flex w-max animate-marquee hover:pause">
-          {loopedTestimonials.map((t, idx) => (
+          {loopedTestimonials.map((item, idx) => (
             <div key={idx} className="w-[300px] md:w-[350px] mx-3 shrink-0">
               <div className="relative bg-bg-elevated border border-border p-5 rounded-lg shadow-sm h-full flex flex-col">
                 
@@ -64,7 +63,7 @@ export function Testimonials() {
                 </div>
 
                 <p className="text-sm italic text-text-secondary mt-2 mb-4 flex-grow leading-relaxed">
-                  "{t.text}"
+                  &ldquo;{item.text}&rdquo;
                 </p>
                 
               </div>
@@ -72,10 +71,10 @@ export function Testimonials() {
               {/* Author Info below the bubble */}
               <div className="mt-5 ml-6">
                 <span className="block text-sm font-bold text-text-primary">
-                  {t.name}
+                  {item.name}
                 </span>
                 <span className="block text-xs font-medium text-olive">
-                  {t.role}
+                  {item.role}
                 </span>
               </div>
             </div>
