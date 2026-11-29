@@ -87,6 +87,10 @@ export const authService = {
     return res.data;
   },
 
+  async emailAdminRecoveryCode(tempToken: string) {
+    await api.post("/auth/admin-recovery-email", { tempToken });
+  },
+
   async recoverAdmin(tempToken: string, code: string) {
     const res = (await api.post("/auth/admin-recovery-login", { tempToken, code })) as ApiResponse<AuthResult>;
     this.persistAuth(res.data);

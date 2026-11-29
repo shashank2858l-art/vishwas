@@ -22,6 +22,7 @@ router.post('/admin-face-challenge', faceLimiter, AuthController.beginFaceChalle
 router.post('/admin-face-frame', faceLimiter, AuthController.addFaceFrame);
 router.post('/admin-login-step2', faceLimiter, AuthController.adminLoginStep2);
 router.post('/admin-register-face', faceLimiter, AuthController.registerAdminFace);
+router.post('/admin-recovery-email', faceLimiter, AuthController.emailAdminRecoveryCode);
 router.post('/admin-recovery-login', faceLimiter, AuthController.recoverAdmin);
 router.delete('/admin-face', faceLimiter, AuthController.deleteAdminFace);
 

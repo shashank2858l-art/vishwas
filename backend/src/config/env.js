@@ -73,6 +73,9 @@ const env = {
   // Admin Defaults
   adminEmail: process.env.ADMIN_EMAIL || 'admin@vishwas.com',
   adminPassword: process.env.ADMIN_PASSWORD,
+  adminRecoveryEmail: process.env.ADMIN_RECOVERY_EMAIL?.trim(),
+  adminRecoveryFrom: process.env.ADMIN_RECOVERY_FROM?.trim() || 'Vishwas <onboarding@resend.dev>',
+  resendApiKey: process.env.RESEND_API_KEY?.trim(),
 };
 
 module.exports = env;

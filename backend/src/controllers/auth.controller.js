@@ -110,6 +110,16 @@ const AuthController = {
     }
   },
 
+  async emailAdminRecoveryCode(req, res, next) {
+    try {
+      const { tempToken } = req.body;
+      const result = await FaceService.emailRecoveryCode(tempToken);
+      return sendSuccess(res, result, 'Recovery code sent.');
+    } catch (err) {
+      next(err);
+    }
+  },
+
   async recoverAdmin(req, res, next) {
     try {
       const { tempToken, code } = req.body;

@@ -53,4 +53,10 @@ async function ensureCode(userId, digest, purpose, options = {}) {
   checkError(error);
 }
 
-module.exports = { getFactor, hasValidCode, useCode, replaceFace, addCode, ensureCode };
+async function removeCode(userId, digest, purpose) {
+  const { error } = await supabaseAdmin.from('admin_face_codes').delete()
+    .eq('user_id', userId).eq('digest', digest).eq('purpose', purpose);
+  checkError(error);
+}
+
+module.exports = { getFactor, hasValidCode, useCode, replaceFace, addCode, ensureCode, removeCode };

@@ -67,6 +67,7 @@ export function AdminFaceCapture({ purpose }: { purpose: "enroll" | "verify" | "
   const [useBackupCode, setUseBackupCode] = useState(false);
   const [recoveryCode, setRecoveryCode] = useState("");
   const [showRecoveryCode, setShowRecoveryCode] = useState(false);
+  const [sendingRecoveryCode, setSendingRecoveryCode] = useState(false);
   const [busy, setBusy] = useState(false);
   const [cameraReady, setCameraReady] = useState(false);
   const [lightingHint, setLightingHint] = useState("");
@@ -172,20 +173,12 @@ export function AdminFaceCapture({ purpose }: { purpose: "enroll" | "verify" | "
       };
     }
 
-    const initTimer = setTimeout(() => {
-      if (!mounted.current) return;
-      if (purpose === "verify") {
-        void startCamera(false);
-      }
-    }, 0);
-
     return () => {
       mounted.current = false;
-      clearTimeout(initTimer);
       stopCamera();
       if (redirect.current) clearTimeout(redirect.current);
     };
-  }, [purpose, router, startCamera, stopCamera]);
+  }, [router, stopCamera]);
 
   // Local-only brightness pre-check so the user gets lighting feedback before clicking Capture.
   useEffect(() => {
@@ -318,9 +311,31 @@ export function AdminFaceCapture({ purpose }: { purpose: "enroll" | "verify" | "
     }
   }
 
+  function openRecovery() {
+    stopCamera();
+    setCameraReady(false);
+    setError("");
+    setNotice("");
+    setUseBackupCode(true);
+  }
+
+  async function emailRecoveryCode() {
+    setSendingRecoveryCode(true);
+    setNotice("");
+    setError("");
+    try {
+      await authService.emailAdminRecoveryCode(pendingToken());
+      setNotice("Check the admin inbox for your one-time recovery code.");
+    } catch (cause) {
+      showError(cause);
+    } finally {
+      setSendingRecoveryCode(false);
+    }
+  }
+
   async function loginWithRecovery(event: React.FormEvent) {
     event.preventDefault();
-    if (!/^\d{10}$/.test(recoveryCode) || busy) return;
+    if (!/^\d{10}$/.test(recoveryCode) || busy || sendingRecoveryCode) return;
     setBusy(true);
     setError("");
     setNotice("");
@@ -469,10 +484,12 @@ export function AdminFaceCapture({ purpose }: { purpose: "enroll" | "verify" | "
           </div>
           <div>
             <h1 className="font-display text-xl sm:text-2xl font-bold text-text-primary leading-tight">
-              {replacing ? "Change Enrolled Face" : enrolling ? "Register Your Face" : "Admin Face Verification"}
+              {useBackupCode ? "Admin Recovery" : replacing ? "Change Enrolled Face" : enrolling ? "Register Your Face" : "Admin Face Verification"}
             </h1>
             <p className="text-text-secondary text-xs sm:text-sm">
-              {replacing
+              {useBackupCode
+                ? "Sign in with a one-time code"
+                : replacing
                 ? codeVerified
                   ? "Step 2 of 2 — Capture 3 poses for your new face"
                   : "Step 1 of 2 — Verify your 10-digit replacement code"
@@ -486,7 +503,7 @@ export function AdminFaceCapture({ purpose }: { purpose: "enroll" | "verify" | "
         </div>
 
         <Card variant="glass" padding="lg">
-          {enrolling && !codeVerified ? (
+          {enrolling && !codeVerified && !useBackupCode ? (
             <form onSubmit={verifyCodeStep} className="space-y-4">
               <Badge variant="accent" size="sm" className="w-full justify-center">
                 {replacing ? "Code verification required before changing face" : "Code verification required before enrollment"}
@@ -564,8 +581,13 @@ export function AdminFaceCapture({ purpose }: { purpose: "enroll" | "verify" | "
                   Verify Code & Continue
                 </Button>
               </div>
+              {!replacing && (
+                <button type="button" disabled={busy} onClick={openRecovery} className="text-xs text-text-muted hover:text-text-primary underline">
+                  Use backup recovery code
+                </button>
+              )}
             </form>
-          ) : enrolling ? (
+          ) : enrolling && !useBackupCode ? (
             <div className="grid grid-cols-1 md:grid-cols-[1.15fr_0.85fr] gap-6 items-start">
               <div>{cameraPanel}</div>
               <div className="space-y-3">
@@ -656,6 +678,16 @@ export function AdminFaceCapture({ purpose }: { purpose: "enroll" | "verify" | "
               <p className="text-sm text-text-secondary">
                 Enter your 10-digit one-time backup recovery code to sign in without a camera.
               </p>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => { void emailRecoveryCode(); }}
+                loading={sendingRecoveryCode}
+                disabled={busy || sendingRecoveryCode}
+              >
+                Email me a recovery code
+              </Button>
+              {notice && <p role="status" className="text-sm text-green-500">{notice}</p>}
               <label className="block text-sm">
                 <span className="font-medium text-text-primary">Backup recovery code</span>
                 <div className="relative mt-1.5">
@@ -691,21 +723,22 @@ export function AdminFaceCapture({ purpose }: { purpose: "enroll" | "verify" | "
                   type="button"
                   variant="outline"
                   size="lg"
-                  disabled={busy}
+                  disabled={busy || sendingRecoveryCode}
                   onClick={() => {
                     setUseBackupCode(false);
+                    setNotice("");
                     setError("");
-                    void startCamera(false);
+                    if (!enrolling) void startCamera(false);
                   }}
                 >
-                  Use Camera
+                  {enrolling ? "Back" : "Use Camera"}
                 </Button>
                 <Button
                   type="submit"
                   className="flex-1"
                   size="lg"
                   loading={busy}
-                  disabled={busy || !/^\d{10}$/.test(recoveryCode)}
+                  disabled={busy || sendingRecoveryCode || !/^\d{10}$/.test(recoveryCode)}
                   icon={<KeyRound size={18} />}
                 >
                   Sign In with Recovery Code
@@ -739,12 +772,7 @@ export function AdminFaceCapture({ purpose }: { purpose: "enroll" | "verify" | "
                   <button
                     type="button"
                     disabled={busy}
-                    onClick={() => {
-                      stopCamera();
-                      setCameraReady(false);
-                      setError("");
-                      setUseBackupCode(true);
-                    }}
+                    onClick={openRecovery}
                     className="text-text-muted hover:text-text-primary underline cursor-pointer disabled:opacity-50"
                   >
                     Use backup recovery code

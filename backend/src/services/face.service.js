@@ -6,6 +6,7 @@ const env = require('../config/env');
 const UserModel = require('../models/user.model');
 const FaceModel = require('../models/admin-face.model');
 const worker = require('./face-worker');
+const RecoveryEmail = require('./recovery-email.service');
 const AppError = require('../utils/AppError');
 
 const authAudience = 'vishwas-admin-face';
@@ -15,6 +16,9 @@ const replayMs = 5 * 60_000;
 const frameLimit = 45;
 const strictFailureLimit = 8;
 const minHoldMs = 200;
+const recoveryEmailLifetimeMs = 10 * 60_000;
+const recoveryEmailCooldownMs = 60_000;
+const recoveryEmailRequests = new Map();
 const sessions = new Map();
 const recentFrames = new Map();
 const threshold = Number(process.env.FACE_SIMILARITY_THRESHOLD ?? 0.363);
@@ -77,6 +81,7 @@ function prune(map) {
 setInterval(() => {
   prune(sessions);
   prune(recentFrames);
+  prune(recoveryEmailRequests);
   const now = Date.now();
   for (const session of sessions.values()) {
     if (session.challenge?.expires <= now) session.challenge = undefined;
@@ -182,13 +187,13 @@ async function redeem(session, code, purpose, template, expectedVersion) {
   return version;
 }
 
-async function issueCode(user, purpose) {
+async function issueCode(user, purpose, lifetimeMs = 24 * 60 * 60_000) {
   if (!['enroll', 'replace', 'login', 'delete'].includes(purpose)) {
     throw AppError.badRequest('Invalid admin code purpose.');
   }
   if (user?.role !== 'admin') throw AppError.forbidden('Administrator account is required.');
   const numeric = purpose === 'enroll' || purpose === 'replace';
-  const options = { expires_at: new Date(Date.now() + 24 * 60 * 60_000).toISOString() };
+  const options = { expires_at: new Date(Date.now() + lifetimeMs).toISOString() };
   if (numeric || purpose === 'delete') {
     const factor = await FaceModel.getFactor(user.id);
     if (purpose === 'enroll' && factor?.enrolled_at) {
@@ -407,6 +412,31 @@ async function verify(token, id) {
   });
 }
 
+function emailRecoveryCode(token) {
+  return withSession(token, async (_session, user, _consume, assertActive) => {
+    if (user.email?.toLowerCase() !== env.adminEmail.toLowerCase() ||
+        !env.adminRecoveryEmail || !env.resendApiKey) {
+      throw new AppError('Email recovery is unavailable. Use your camera or an existing recovery code.', 503);
+    }
+
+    const now = Date.now();
+    if (recoveryEmailRequests.get(user.id)?.expires > now) {
+      throw AppError.tooManyRequests('Wait one minute before requesting another email.');
+    }
+    recoveryEmailRequests.set(user.id, { expires: now + recoveryEmailCooldownMs });
+
+    const { code } = await issueCode(user, 'login', recoveryEmailLifetimeMs);
+    try {
+      assertActive();
+      await RecoveryEmail.send(code);
+    } catch (error) {
+      await FaceModel.removeCode(user.id, codeDigest(code, user.id, 'login'), 'login');
+      throw error;
+    }
+    return { sent: true };
+  });
+}
+
 function recover(token, code) {
   return withSession(token, async (session, user, consume, assertActive) => {
     const version = await redeem(session, code, 'login');
@@ -429,4 +459,4 @@ function deleteEnrollment(token, code) {
   });
 }
 
-module.exports = { issueSession, issueCode, getStatus, verifyCode, begin, addFrame, enroll, verify, recover, deleteEnrollment, codeDigest };
+module.exports = { issueSession, issueCode, getStatus, verifyCode, begin, addFrame, enroll, verify, recover, emailRecoveryCode, deleteEnrollment, codeDigest };
