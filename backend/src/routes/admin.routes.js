@@ -7,6 +7,7 @@ const AdminController = require('../controllers/admin.controller');
 const { authenticate, authorize } = require('../middleware/auth');
 const validate = require('../middleware/validate');
 const { assignRules, resolveRules } = require('../validators/admin.validator');
+const { reviewNgoRules, moderateInitiativeRules } = require('../validators/initiative.validator');
 const { faceLimiter } = require('../middleware/rateLimiter');
 
 const router = Router();
@@ -32,5 +33,11 @@ router.post('/resolve/:complaintId', validate(resolveRules), AdminController.res
 // Admin Face Security (requires verified admin session)
 router.get('/face-status', AdminController.getFaceStatus);
 router.post('/face-code', faceLimiter, AdminController.issueFaceCode);
+
+// NGO Verification & Community Initiative Moderation
+router.get('/ngos', AdminController.listNgos);
+router.post('/ngos/:id/review', validate(reviewNgoRules), AdminController.reviewNgo);
+router.get('/initiatives', AdminController.listInitiatives);
+router.post('/initiatives/:id/moderate', validate(moderateInitiativeRules), AdminController.moderateInitiative);
 
 module.exports = router;

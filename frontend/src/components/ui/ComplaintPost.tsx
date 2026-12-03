@@ -2,42 +2,46 @@
 
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { 
-  Heart, 
-  MessageSquare, 
-  Share2, 
-  Bot, 
-  MapPin, 
-  ShieldCheck, 
+import {
+  Heart,
+  MessageSquare,
+  Share2,
+  Bot,
+  MapPin,
+  ShieldCheck,
   AlertTriangle,
   User,
   ArrowRight,
   Check,
   Send,
-  Languages
+  Languages,
+  Calendar,
+  Sparkles,
+  Link2
 } from "lucide-react";
-import type { Complaint } from "@/lib/types";
+import type { Complaint, CommunityInitiative } from "@/lib/types";
 import { CATEGORIES, PRIORITIES } from "@/lib/constants";
 import { Badge } from "./Badge";
-import { Button } from "./Button";
 import { useI18n } from "@/lib/i18n/I18nContext";
 import { useTranslate } from "@/hooks/useTranslate";
 
 interface ComplaintPostProps {
   complaint: Complaint;
   onVote: (id: string) => void;
+  relatedInitiatives?: CommunityInitiative[];
+  onSelectInitiative?: (initiativeId: string) => void;
 }
 
-export function ComplaintPost({ complaint, onVote }: ComplaintPostProps) {
+export function ComplaintPost({ complaint, onVote, relatedInitiatives = [], onSelectInitiative }: ComplaintPostProps) {
   const [isVoting, setIsVoting] = useState(false);
-  
+
   // Local state for Comments & Sharing (no backend)
   const [showReply, setShowReply] = useState(false);
   const [replyText, setReplyText] = useState("");
-  const [comments, setComments] = useState<{text: string; date: Date}[]>([]);
+  const [comments, setComments] = useState<{ text: string; date: Date }[]>([]);
   const [isCopied, setIsCopied] = useState(false);
-  
-  const { t, formatRelativeTime } = useI18n();
+
+  const { t, formatRelativeTime, formatDateTime } = useI18n();
 
   // --- Dynamic Translation ---
   const { translate, isTranslating, isEnglish } = useTranslate();
@@ -83,7 +87,7 @@ export function ComplaintPost({ complaint, onVote }: ComplaintPostProps) {
   };
 
   return (
-    <motion.article 
+    <motion.article
       initial={{ opacity: 0, y: 20 }}
       animate={{ opacity: 1, y: 0 }}
       className="bg-bg-elevated border border-border rounded-2xl p-4 sm:p-6 mb-6 shadow-sm hover:shadow-md transition-shadow relative overflow-hidden"
@@ -144,7 +148,7 @@ export function ComplaintPost({ complaint, onVote }: ComplaintPostProps) {
             {t("post.translating")}
           </span>
         )}
-        
+
         {/* Actual Uploaded Media */}
         {complaint.mediaUrls && complaint.mediaUrls.length > 0 ? (
           <div className={`grid gap-2 mb-4 ${complaint.mediaUrls.length === 1 ? 'grid-cols-1' : 'grid-cols-2'}`}>
@@ -164,7 +168,7 @@ export function ComplaintPost({ complaint, onVote }: ComplaintPostProps) {
       {/* AI Routing Tag */}
       <AnimatePresence>
         {isEscalated ? (
-          <motion.div 
+          <motion.div
             initial={{ opacity: 0, height: 0 }}
             animate={{ opacity: 1, height: "auto" }}
             className="mb-4 bg-accent/5 border border-accent/20 rounded-xl p-3 flex items-start gap-3"
@@ -194,7 +198,7 @@ export function ComplaintPost({ complaint, onVote }: ComplaintPostProps) {
               </p>
               {/* Progress Bar */}
               <div className="w-full h-1.5 bg-border rounded-full mt-2 overflow-hidden">
-                <div 
+                <div
                   className="h-full bg-warning transition-all duration-500"
                   style={{ width: `${Math.min(100, (complaint.communityVotes / 50) * 100)}%` }}
                 />
@@ -204,24 +208,67 @@ export function ComplaintPost({ complaint, onVote }: ComplaintPostProps) {
         )}
       </AnimatePresence>
 
+      {/* Related NGO Initiatives */}
+      {relatedInitiatives.length > 0 && (
+        <div className="mb-4 rounded-xl bg-success/5 border border-success/20 p-3.5 space-y-2">
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-success uppercase tracking-wide">
+            <Sparkles size={14} />
+            {t("comm.init.relatedActionsTitle")}
+          </div>
+          <div className="space-y-2">
+            {relatedInitiatives.map((init) => (
+              <div
+                key={init.id}
+                className="flex flex-wrap items-center justify-between gap-2 bg-bg-elevated/80 rounded-lg px-3 py-2 border border-border text-xs"
+              >
+                <div className="min-w-0">
+                  <p className="font-semibold text-text-primary flex items-center gap-1.5 truncate">
+                    <Link2 size={12} className="text-accent shrink-0" />
+                    <span className="truncate">{init.title}</span>
+                  </p>
+                  <p className="text-[11px] text-text-muted flex items-center gap-2 mt-0.5">
+                    <span>{init.organization?.name || init.organization_name}</span>
+                    <span>•</span>
+                    <span className="inline-flex items-center gap-1">
+                      <Calendar size={10} />
+                      {formatDateTime(init.starts_at)}
+                    </span>
+                  </p>
+                </div>
+                {onSelectInitiative && (
+                  <button
+                    type="button"
+                    onClick={() => onSelectInitiative(init.id)}
+                    className="inline-flex items-center gap-1 font-semibold text-accent hover:underline cursor-pointer shrink-0"
+                  >
+                    {t("comm.init.viewDetails")}
+                    <ArrowRight size={12} />
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Action Bar */}
       <div className="flex items-center justify-between pt-4 border-t border-border/60">
         <div className="flex items-center gap-4 sm:gap-6">
-          <button 
+          <button
             onClick={handleVote}
             className={`flex items-center gap-2 text-sm font-medium transition-colors ${isVoting ? 'text-rose-500 scale-110' : 'text-text-secondary hover:text-rose-500'}`}
           >
             <Heart size={20} className={complaint.communityVotes > 0 ? "fill-rose-100" : ""} />
             <span>{complaint.communityVotes}</span>
           </button>
-          <button 
+          <button
             onClick={() => setShowReply(!showReply)}
             className={`flex items-center gap-2 text-sm font-medium transition-colors ${showReply ? 'text-accent' : 'text-text-secondary hover:text-accent'}`}
           >
             <MessageSquare size={20} />
             <span>{comments.length > 0 ? comments.length : t("comm.post.reply")}</span>
           </button>
-          <button 
+          <button
             onClick={handleShare}
             className="flex items-center gap-2 text-sm font-medium text-text-secondary hover:text-accent transition-colors"
           >
@@ -259,15 +306,15 @@ export function ComplaintPost({ complaint, onVote }: ComplaintPostProps) {
               </div>
             )}
             <div className="flex items-center gap-2">
-              <input 
-                type="text" 
-                placeholder={t("post.writeComment")} 
+              <input
+                type="text"
+                placeholder={t("post.writeComment")}
                 className="flex-1 bg-bg-surface border border-border rounded-full px-4 py-2 text-sm focus:outline-none focus:border-accent text-text-primary"
                 value={replyText}
                 onChange={(e) => setReplyText(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && handleSubmitReply()}
               />
-              <button 
+              <button
                 onClick={handleSubmitReply}
                 disabled={!replyText.trim()}
                 className="w-9 h-9 rounded-full bg-accent flex items-center justify-center text-white disabled:opacity-50 disabled:cursor-not-allowed hover:bg-accent-hover transition-colors"

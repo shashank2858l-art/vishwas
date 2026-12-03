@@ -118,7 +118,73 @@ const AUDIT_ACTIONS = {
   AI_PROCESSED: 'ai_processed',
   AI_MODERATED: 'ai_moderated',
   TIMELINE_ENTRY_ADDED: 'timeline_entry_added',
+  NGO_APPLIED: 'ngo_applied',
+  NGO_REVIEWED: 'ngo_reviewed',
+  INITIATIVE_CREATED: 'initiative_created',
+  INITIATIVE_PUBLISHED: 'initiative_published',
+  INITIATIVE_MODERATED: 'initiative_moderated',
+  INITIATIVE_COMPLETED: 'initiative_completed',
+  INITIATIVE_REPORTED: 'initiative_reported',
 };
+
+/** Community initiatives & NGO verification enums */
+const NGO_VERIFICATION_STATUS = {
+  PENDING: 'pending',
+  VERIFIED: 'verified',
+  REJECTED: 'rejected',
+  SUSPENDED: 'suspended',
+};
+
+const INITIATIVE_TYPES = ['event', 'campaign'];
+
+const INITIATIVE_ACTION_TYPES = [
+  // Community Service Events
+  'cleaning_drive',
+  'waste_management',
+  'drainage_cleanup',
+  'tree_plantation',
+  'neighborhood_improvement',
+  'awareness_drive',
+  // Peaceful Civic Campaigns & Public Actions
+  'peaceful_protest',
+  'candlelight_vigil',
+  'solidarity_gathering',
+  'petition_drive',
+  'peaceful_march',
+  'public_meeting',
+];
+
+const INITIATIVE_CATEGORIES = [
+  'sanitation',
+  'environment',
+  'water',
+  'roads',
+  'safety',
+  'accountability',
+  'rights',
+  'health',
+  'education',
+  'community',
+  'other',
+];
+
+const INITIATIVE_STATUS = {
+  DRAFT: 'draft',
+  PENDING_REVIEW: 'pending_review',
+  APPROVED: 'approved',
+  FLAGGED: 'flagged',
+  REJECTED: 'rejected',
+  COMPLETED: 'completed',
+  CANCELLED: 'cancelled',
+};
+
+const PARTICIPATION_TYPES = ['volunteer', 'supporter'];
+
+/** Disallowed violent / vigilante / doxxing phrases for civic safety */
+const UNSAFE_INITIATIVE_PATTERNS = [
+  /\b(kill|lynch|murder|bomb|arson|burn down|riot|attack with|bring weapons|vigilante)\b/i,
+  /\b(hack|doxx|leak home address|target family|destroy property)\b/i,
+];
 
 /** Genuineness score weights */
 const GENUINENESS_WEIGHTS = {
@@ -142,5 +208,12 @@ module.exports = {
   PAGINATION,
   AUDIT_ACTIONS,
   GENUINENESS_WEIGHTS,
+  NGO_VERIFICATION_STATUS,
+  INITIATIVE_TYPES,
+  INITIATIVE_ACTION_TYPES,
+  INITIATIVE_CATEGORIES,
+  INITIATIVE_STATUS,
+  PARTICIPATION_TYPES,
+  UNSAFE_INITIATIVE_PATTERNS,
 };
 

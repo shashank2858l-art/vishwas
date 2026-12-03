@@ -12,6 +12,8 @@ const aiRoutes = require('./ai.routes');
 const adminRoutes = require('./admin.routes');
 const voiceRoutes = require('./voice.routes');
 const fundraiserRoutes = require('./fundraiser.routes');
+const ngoRoutes = require('./ngo.routes');
+const initiativeRoutes = require('./initiative.routes');
 
 const router = Router();
 
@@ -23,5 +25,7 @@ router.use('/ai', aiRoutes);
 router.use('/admin', adminRoutes);
 router.use('/voice', voiceRoutes);
 router.use('/fundraisers', fundraiserRoutes);
+router.use('/ngo', ngoRoutes);
+router.use('/initiatives', initiativeRoutes);
 
 module.exports = router;

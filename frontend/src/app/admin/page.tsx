@@ -33,6 +33,9 @@ import {
   Copy,
   Check,
   ScanFace,
+  Sparkles,
+  Flag,
+  ExternalLink,
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -48,7 +51,14 @@ import api from "@/services/api";
 import { mapApiComplaintToFrontend, mapApiTimelineToFrontend } from "@/lib/apiTransformers";
 import { CATEGORIES, PRIORITIES, STATUSES } from "@/lib/constants";
 import { getPriorityConfig } from "@/lib/utils";
-import type { Complaint, ComplaintCategory, ComplaintPriority, ComplaintStatus } from "@/lib/types";
+import type {
+  Complaint,
+  ComplaintCategory,
+  ComplaintPriority,
+  ComplaintStatus,
+  CommunityInitiative,
+  NgoOrganization,
+} from "@/lib/types";
 import { useI18n } from "@/lib/i18n/I18nContext";
 
 /* ============================================
@@ -69,7 +79,13 @@ function AdminDashboard() {
   const [filterStatus, setFilterStatus] = useState<ComplaintStatus | "all">("all");
   const [selectedComplaint, setSelectedComplaint] = useState<Complaint | null>(null);
   const [showFilters, setShowFilters] = useState(false);
-  const [activeTab, setActiveTab] = useState<'all' | 'pending' | 'critical' | 'rejected'>('all');
+  const [activeTab, setActiveTab] = useState<'all' | 'pending' | 'critical' | 'rejected' | 'ngos' | 'initiatives'>('all');
+  const [ngos, setNgos] = useState<NgoOrganization[]>([]);
+  const [initiatives, setInitiatives] = useState<CommunityInitiative[]>([]);
+  const [ngoRejectTarget, setNgoRejectTarget] = useState<{ org: NgoOrganization; decision: "rejected" | "suspended" } | null>(null);
+  const [ngoRejectReason, setNgoRejectReason] = useState("");
+  const [initModTarget, setInitModTarget] = useState<{ init: CommunityInitiative; decision: "rejected" | "flagged" } | null>(null);
+  const [initModNote, setInitModNote] = useState("");
   const [charityTotal, setCharityTotal] = useState(0);
   const [assignees, setAssignees] = useState<Array<{ id: string; name: string; email: string; role: "admin" | "ngo" | "validator" }>>([]);
   const [loadingTimeline, setLoadingTimeline] = useState(false);
@@ -104,16 +120,20 @@ function AdminDashboard() {
     setIsLoading(true);
     setLoadError("");
     try {
-      const [statsRes, complaintsRes, charityRes, assigneeList] = await Promise.all([
+      const [statsRes, complaintsRes, charityRes, assigneeList, ngoList, initList] = await Promise.all([
         adminService.getDashboardStats().catch(() => null),
         complaintService.list({ page: 1, limit: 100 }),
         api.get("/fundraisers/total-raised").catch(() => null) as Promise<{ data?: { total?: number } } | null>,
         adminService.getAssignees().catch(() => []),
+        adminService.listNgos().catch(() => []),
+        adminService.listInitiatives().catch(() => []),
       ]);
 
       if (statsRes) setStats(statsRes);
       if (charityRes?.data?.total != null) setCharityTotal(charityRes.data.total);
       setAssignees(assigneeList);
+      setNgos(ngoList);
+      setInitiatives(initList);
 
       if (complaintsRes?.data) {
         const mapped = complaintsRes.data.map((c: ApiComplaint) => mapApiComplaintToFrontend(c));
@@ -474,6 +494,8 @@ function AdminDashboard() {
             { id: 'pending' as const, label: t("admin.tab.pending"), icon: ShieldAlert },
             { id: 'critical' as const, label: t("admin.tab.critical"), icon: Zap },
             { id: 'rejected' as const, label: t("admin.tab.rejected"), icon: XCircle },
+            { id: 'ngos' as const, label: `${t("admin.tab.ngos")} (${ngos.filter((n) => n.verification_status === 'pending').length})`, icon: Building2 },
+            { id: 'initiatives' as const, label: `${t("admin.tab.initiatives")} (${initiatives.filter((i) => i.status === 'pending_review' || i.status === 'flagged').length})`, icon: Sparkles },
           ].map(tab => (
             <Button
               key={tab.id}
@@ -487,6 +509,202 @@ function AdminDashboard() {
             </Button>
           ))}
         </div>
+
+        {/* NGO VERIFICATION QUEUE */}
+        {activeTab === 'ngos' && (
+          <Card variant="outline" padding="none" className="overflow-hidden border-border/50 mb-6">
+            {ngos.length === 0 ? (
+              <div className="p-12 text-center text-text-muted text-sm">{t("admin.ngo.empty")}</div>
+            ) : (
+              <div className="divide-y divide-border/40">
+                {ngos.map((org) => (
+                  <div key={org.id} className="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                    <div className="space-y-1.5 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-semibold text-base text-text-primary">{org.name}</span>
+                        <Badge
+                          variant={
+                            org.verification_status === "verified"
+                              ? "success"
+                              : org.verification_status === "pending"
+                                ? "warning"
+                                : "danger"
+                          }
+                        >
+                          {t(`comm.ngo.status.${org.verification_status}`)}
+                        </Badge>
+                        {org.registration_number && (
+                          <span className="text-xs font-mono text-text-muted">#{org.registration_number}</span>
+                        )}
+                      </div>
+                      <p className="text-sm text-text-secondary line-clamp-2">{org.description}</p>
+                      <div className="flex flex-wrap items-center gap-3 text-xs text-text-muted">
+                        {org.contact_email && <span>{org.contact_email}</span>}
+                        {org.city_state && <span>• {org.city_state}</span>}
+                        {org.proof_document_url && (
+                          <a
+                            href={org.proof_document_url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 text-accent hover:underline"
+                          >
+                            {t("admin.ngo.viewProof")}
+                            <ExternalLink size={12} />
+                          </a>
+                        )}
+                      </div>
+                      {org.rejection_reason && (
+                        <p className="text-xs text-danger">{org.rejection_reason}</p>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {org.verification_status !== "verified" && (
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          icon={<CheckCircle2 size={14} />}
+                          onClick={async () => {
+                            try {
+                              await adminService.reviewNgo(org.id, "verified");
+                              await loadData();
+                              setActionNotice({ type: "success", text: t("admin.ngo.approvedSuccess", { name: org.name }) });
+                            } catch (err) {
+                              setActionNotice({ type: "error", text: err instanceof Error ? err.message : t("admin.ngo.reviewFailed") });
+                            }
+                          }}
+                        >
+                          {t("admin.approve")}
+                        </Button>
+                      )}
+                      {org.verification_status !== "rejected" && (
+                        <Button
+                          variant="danger"
+                          size="sm"
+                          icon={<XCircle size={14} />}
+                          onClick={() => {
+                            setNgoRejectTarget({ org, decision: "rejected" });
+                            setNgoRejectReason("");
+                          }}
+                        >
+                          {t("admin.reject")}
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Card>
+        )}
+
+        {/* INITIATIVES MODERATION QUEUE */}
+        {activeTab === 'initiatives' && (
+          <Card variant="outline" padding="none" className="overflow-hidden border-border/50 mb-6">
+            {initiatives.length === 0 ? (
+              <div className="p-12 text-center text-text-muted text-sm">{t("admin.init.empty")}</div>
+            ) : (
+              <div className="divide-y divide-border/40">
+                {initiatives.map((init) => (
+                  <div key={init.id} className="p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                    <div className="space-y-1.5 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge variant={init.type === "event" ? "accent" : "warning"}>
+                          {t(`comm.init.type.${init.type}`)}
+                        </Badge>
+                        <Badge
+                          variant={
+                            init.status === "approved"
+                              ? "success"
+                              : init.status === "pending_review"
+                                ? "warning"
+                                : init.status === "flagged" || init.status === "rejected"
+                                  ? "danger"
+                                  : "default"
+                          }
+                        >
+                          {t(`comm.init.status.${init.status}`)}
+                        </Badge>
+                        {init.reports && init.reports.length > 0 && (
+                          <Badge variant="danger" icon={<Flag size={11} />}>
+                            {t("admin.init.reportsCount", { count: init.reports.length })}
+                          </Badge>
+                        )}
+                      </div>
+                      <h4 className="font-semibold text-base text-text-primary">{init.title}</h4>
+                      <p className="text-sm text-text-secondary line-clamp-2">{init.description}</p>
+                      <div className="flex flex-wrap items-center gap-3 text-xs text-text-muted">
+                        <span>{init.organization?.name || init.organization_name}</span>
+                        <span>•</span>
+                        <span>{init.location}</span>
+                        <span>•</span>
+                        <span>{formatDateTime(init.starts_at)}</span>
+                        {init.related_complaint && (
+                          <>
+                            <span>•</span>
+                            <span className="text-accent font-medium">{init.related_complaint.complaint_code}</span>
+                          </>
+                        )}
+                      </div>
+                      {init.moderation_note && (
+                        <p className="text-xs text-warning">{init.moderation_note}</p>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {init.status !== "approved" && (
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          icon={<CheckCircle2 size={14} />}
+                          onClick={async () => {
+                            try {
+                              await adminService.moderateInitiative(init.id, "approved");
+                              await loadData();
+                              setActionNotice({ type: "success", text: t("admin.init.approvedSuccess", { title: init.title }) });
+                            } catch (err) {
+                              setActionNotice({ type: "error", text: err instanceof Error ? err.message : t("admin.init.moderateFailed") });
+                            }
+                          }}
+                        >
+                          {t("admin.approve")}
+                        </Button>
+                      )}
+                      {init.status !== "flagged" && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          icon={<Flag size={14} />}
+                          onClick={() => {
+                            setInitModTarget({ init, decision: "flagged" });
+                            setInitModNote("");
+                          }}
+                        >
+                          {t("admin.init.flagBtn")}
+                        </Button>
+                      )}
+                      {init.status !== "rejected" && (
+                        <Button
+                          variant="danger"
+                          size="sm"
+                          icon={<XCircle size={14} />}
+                          onClick={() => {
+                            setInitModTarget({ init, decision: "rejected" });
+                            setInitModNote("");
+                          }}
+                        >
+                          {t("admin.reject")}
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Card>
+        )}
+
+        {/* Complaints Queue & Search/Table */}
+        {activeTab !== 'ngos' && activeTab !== 'initiatives' && (
+        <>
 
         {/* Search + Filters */}
         <Card variant="solid" padding="md" className="mb-6">
@@ -696,6 +914,8 @@ function AdminDashboard() {
             </table>
           </div>
         </Card>
+        </>
+        )}
 
         {/* Detail Modal */}
         <Modal
@@ -983,6 +1203,88 @@ function AdminDashboard() {
               </Button>
               <Button type="submit" variant="danger" size="sm" loading={isRejecting} disabled={!rejectReason.trim()}>
                 {t("admin.rejectModal.confirm")}
+              </Button>
+            </div>
+          </form>
+        </Modal>
+
+        {/* NGO Reject Modal */}
+        <Modal
+          open={!!ngoRejectTarget}
+          onClose={() => { setNgoRejectTarget(null); setNgoRejectReason(""); }}
+          title={ngoRejectTarget ? t("admin.ngo.rejectTitle", { name: ngoRejectTarget.org.name }) : ""}
+          size="sm"
+        >
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!ngoRejectTarget) return;
+              try {
+                await adminService.reviewNgo(ngoRejectTarget.org.id, ngoRejectTarget.decision, ngoRejectReason);
+                setNgoRejectTarget(null);
+                setNgoRejectReason("");
+                await loadData();
+                setActionNotice({ type: "success", text: t("admin.ngo.rejectedSuccess") });
+              } catch (err) {
+                setActionNotice({ type: "error", text: err instanceof Error ? err.message : t("admin.ngo.reviewFailed") });
+              }
+            }}
+            className="space-y-4"
+          >
+            <Textarea
+              label={t("admin.rejectModal.reasonLabel")}
+              value={ngoRejectReason}
+              onChange={(e) => setNgoRejectReason(e.target.value)}
+              className="min-h-[84px]"
+              required
+            />
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="secondary" size="sm" onClick={() => setNgoRejectTarget(null)}>
+                {t("common.cancel")}
+              </Button>
+              <Button type="submit" variant="danger" size="sm" disabled={ngoRejectReason.trim().length < 5}>
+                {t("admin.rejectModal.confirm")}
+              </Button>
+            </div>
+          </form>
+        </Modal>
+
+        {/* Initiative Flag / Reject Modal */}
+        <Modal
+          open={!!initModTarget}
+          onClose={() => { setInitModTarget(null); setInitModNote(""); }}
+          title={initModTarget ? t("admin.init.moderateTitle", { title: initModTarget.init.title }) : ""}
+          size="sm"
+        >
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!initModTarget) return;
+              try {
+                await adminService.moderateInitiative(initModTarget.init.id, initModTarget.decision, initModNote);
+                setInitModTarget(null);
+                setInitModNote("");
+                await loadData();
+                setActionNotice({ type: "success", text: t("admin.init.moderatedSuccess") });
+              } catch (err) {
+                setActionNotice({ type: "error", text: err instanceof Error ? err.message : t("admin.init.moderateFailed") });
+              }
+            }}
+            className="space-y-4"
+          >
+            <Textarea
+              label={t("admin.rejectModal.reasonLabel")}
+              value={initModNote}
+              onChange={(e) => setInitModNote(e.target.value)}
+              className="min-h-[84px]"
+              required
+            />
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="secondary" size="sm" onClick={() => setInitModTarget(null)}>
+                {t("common.cancel")}
+              </Button>
+              <Button type="submit" variant="danger" size="sm" disabled={initModNote.trim().length < 5}>
+                {t("common.submit")}
               </Button>
             </div>
           </form>

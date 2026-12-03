@@ -21,7 +21,11 @@ import {
   Megaphone,
   HeartHandshake,
   Activity,
-  Siren
+  Siren,
+  Sparkles,
+  Calendar,
+  MapPin,
+  ArrowUpRight
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -30,10 +34,11 @@ import { Input } from "@/components/ui/Input";
 import { Timeline, type TimelineStep } from "@/components/ui/Timeline";
 import { complaintService } from "@/services/complaintService";
 import { communityService } from "@/services/communityService";
+import { initiativeService } from "@/services/initiativeService";
 import { mapApiComplaintToFrontend } from "@/lib/apiTransformers";
 import { getPriorityConfig, getEscalationLevel } from "@/lib/utils";
 import { CATEGORIES } from "@/lib/constants";
-import type { Complaint, ComplaintStatus } from "@/lib/types";
+import type { Complaint, ComplaintStatus, CommunityInitiative } from "@/lib/types";
 import { useI18n } from "@/lib/i18n/I18nContext";
 
 /* ============================================
@@ -59,6 +64,7 @@ function TrackingContent() {
   const [complaintId, setComplaintId] = useState(searchParams.get("id") || "");
   const [pin, setPin] = useState(searchParams.get("pin") || "");
   const [complaint, setComplaint] = useState<Complaint | null>(null);
+  const [relatedInitiatives, setRelatedInitiatives] = useState<CommunityInitiative[]>([]);
   const [error, setError] = useState("");
   const [searched, setSearched] = useState(false);
   const [isSearching, setIsSearching] = useState(false);
@@ -119,7 +125,16 @@ function TrackingContent() {
         const mapped = mapApiComplaintToFrontend(result.complaint, result.timeline);
         if (p && !mapped.pin) mapped.pin = p;
         setComplaint(mapped);
+        if (mapped._apiId) {
+          initiativeService
+            .listByComplaint(mapped._apiId)
+            .then(setRelatedInitiatives)
+            .catch(() => setRelatedInitiatives([]));
+        } else {
+          setRelatedInitiatives([]);
+        }
       } else {
+        setRelatedInitiatives([]);
         setError(t("track.notFound"));
       }
     } catch (err) {
@@ -542,6 +557,57 @@ function TrackingContent() {
             </Card>
 
             {/* Optional Community Support Block for Escalated issues */}
+            {relatedInitiatives.length > 0 && (
+              <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.15 }}>
+                <Card variant="outline" padding="lg" className="border-success/25 bg-success/5">
+                  <div className="flex items-center gap-2 mb-3">
+                    <Sparkles size={18} className="text-success" />
+                    <h3 className="font-bold text-base text-text-primary">
+                      {t("comm.init.relatedActionsTitle")}
+                    </h3>
+                  </div>
+                  <div className="space-y-2.5">
+                    {relatedInitiatives.map((init) => (
+                      <div
+                        key={init.id}
+                        className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl bg-bg-elevated border border-border"
+                      >
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-semibold text-sm text-text-primary">{init.title}</span>
+                            {init.organization?.verified && (
+                              <Badge variant="success" size="sm" icon={<ShieldCheck size={11} />}>
+                                {t("comm.ngo.verifiedBadge")}
+                              </Badge>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-3 text-xs text-text-muted">
+                            <span className="inline-flex items-center gap-1">
+                              <MapPin size={12} />
+                              {init.location}
+                            </span>
+                            <span className="inline-flex items-center gap-1">
+                              <Calendar size={12} />
+                              {formatDateTime(init.starts_at)}
+                            </span>
+                            <span className="inline-flex items-center gap-1">
+                              <Users size={12} />
+                              {init.volunteer_count + init.supporter_count}
+                            </span>
+                          </div>
+                        </div>
+                        <Link href={`/community?initiative=${encodeURIComponent(init.id)}`}>
+                          <Button variant="primary" size="sm" iconRight={<ArrowUpRight size={14} />}>
+                            {t("comm.init.viewDetails")}
+                          </Button>
+                        </Link>
+                      </div>
+                    ))}
+                  </div>
+                </Card>
+              </motion.div>
+            )}
+
             {escalationLevel > 0 && complaint.status !== "resolved" && complaint.status !== "rejected" && (
               <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }}>
                 <Card variant="solid" padding="lg" className="border-border">

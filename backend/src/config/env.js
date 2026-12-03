@@ -5,9 +5,11 @@
  */
 
 const dotenv = require('dotenv');
+const fs = require('fs');
 const path = require('path');
 
-dotenv.config({ path: path.resolve(__dirname, '../../.env') });
+const envFilePath = path.resolve(__dirname, '../../.env');
+dotenv.config({ path: envFilePath });
 
 const requiredVars = [
   'SUPABASE_URL',
@@ -16,18 +18,37 @@ const requiredVars = [
   'JWT_SECRET',
 ];
 
+const PLACEHOLDER_MARKERS = [
+  'your-project.supabase.co',
+  'your-publishable-or-anon-key',
+  'your-secret-or-service-role-key',
+  'your-super-secret-jwt-key',
+];
+
 /**
- * Validate that all required environment variables are set.
- * Throws in production, warns in development.
+ * Validate that all required environment variables are set and non-placeholder.
+ * Throws in production; prints an actionable setup message and exits cleanly in dev.
  */
 function validateEnv() {
-  const missing = requiredVars.filter((key) => !process.env[key]);
+  const missing = requiredVars.filter((key) => {
+    const val = process.env[key]?.trim();
+    return !val || PLACEHOLDER_MARKERS.some((marker) => val.includes(marker));
+  });
 
   if (missing.length > 0) {
-    const message = `Missing required environment variables: ${missing.join(', ')}`;
+    const hasEnvFile = fs.existsSync(envFilePath);
+    const hint = hasEnvFile
+      ? `Fill real values in ${envFilePath} for: ${missing.join(', ')}`
+      : `Missing ${envFilePath}. Copy backend/.env.example to backend/.env and set real values for: ${missing.join(', ')}`;
+    const message = `Missing or placeholder required environment variables: ${missing.join(', ')}.\n${hint}`;
 
     if (process.env.NODE_ENV === 'production') {
       throw new Error(message);
+    }
+
+    if (process.env.NODE_ENV !== 'test') {
+      console.error(`\n❌ Backend configuration error:\n${message}\n`);
+      process.exit(1);
     }
 
     console.warn(`⚠️  ${message}`);
@@ -53,7 +74,7 @@ const env = {
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '7d',
 
   // CORS
-  corsOrigin: process.env.CORS_ORIGIN || 'http://localhost:3000,http://localhost:5173',
+  corsOrigin: process.env.CORS_ORIGIN || 'http://localhost:3000,http://localhost:3001,http://localhost:5173',
 
   // Rate Limiting
   rateLimitWindowMs: parseInt(process.env.RATE_LIMIT_WINDOW_MS, 10) || 900000,

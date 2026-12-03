@@ -3,6 +3,8 @@
  */
 
 const AdminService = require('../services/admin.service');
+const NgoService = require('../services/ngo.service');
+const InitiativeService = require('../services/initiative.service');
 const FaceService = require('../services/face.service');
 const AppError = require('../utils/AppError');
 const { sendSuccess } = require('../utils/response');
@@ -131,6 +133,54 @@ const AdminController = {
         ? { ...issued, tempToken: FaceService.issueSession(req.user) }
         : issued;
       return sendSuccess(res, data, 'Admin face code generated', 201);
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  async listNgos(req, res, next) {
+    try {
+      const orgs = await NgoService.adminListOrganizations(req.query.status);
+      return sendSuccess(res, orgs, 'NGO verification queue retrieved');
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  async reviewNgo(req, res, next) {
+    try {
+      const { decision, rejection_reason } = req.body;
+      const org = await NgoService.adminReviewOrganization(
+        req.params.id,
+        decision,
+        rejection_reason,
+        req.user.id
+      );
+      return sendSuccess(res, org, `NGO application ${decision}`);
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  async listInitiatives(req, res, next) {
+    try {
+      const items = await InitiativeService.adminListModerationQueue(req.query.status || null);
+      return sendSuccess(res, items, 'Initiatives moderation queue retrieved');
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  async moderateInitiative(req, res, next) {
+    try {
+      const { decision, moderation_note } = req.body;
+      const item = await InitiativeService.adminModerateInitiative(
+        req.params.id,
+        decision,
+        moderation_note,
+        req.user.id
+      );
+      return sendSuccess(res, item, `Initiative ${decision}`);
     } catch (err) {
       next(err);
     }

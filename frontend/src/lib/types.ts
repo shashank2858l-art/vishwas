@@ -124,3 +124,172 @@ export interface AdminAction {
   performedAt: string;
   performedBy: string;
 }
+
+export type NgoVerificationStatus = "pending" | "verified" | "rejected" | "suspended";
+
+export interface NgoOrganization {
+  id: string;
+  user_id?: string;
+  name: string;
+  registration_number?: string | null;
+  description: string;
+  focus_areas: string[];
+  website?: string | null;
+  contact_email?: string;
+  contact_phone?: string | null;
+  city_state?: string | null;
+  proof_document_url?: string | null;
+  verification_status: NgoVerificationStatus;
+  rejection_reason?: string | null;
+  verified_at?: string | null;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export type InitiativeType = "event" | "campaign";
+
+export type InitiativeActionType =
+  | "cleaning_drive"
+  | "waste_management"
+  | "drainage_cleanup"
+  | "tree_plantation"
+  | "neighborhood_improvement"
+  | "awareness_drive"
+  | "peaceful_protest"
+  | "candlelight_vigil"
+  | "solidarity_gathering"
+  | "petition_drive"
+  | "peaceful_march"
+  | "public_meeting";
+
+export type InitiativeCategory =
+  | "sanitation"
+  | "environment"
+  | "water"
+  | "roads"
+  | "safety"
+  | "accountability"
+  | "rights"
+  | "health"
+  | "education"
+  | "community"
+  | "other";
+
+export type InitiativeStatus =
+  | "draft"
+  | "pending_review"
+  | "approved"
+  | "flagged"
+  | "rejected"
+  | "completed"
+  | "cancelled";
+
+export interface LinkedComplaintSummary {
+  id: string;
+  complaint_code: string;
+  title: string;
+  category: string;
+  priority: string;
+  status: string;
+  location?: string | null;
+  genuineness_score: number;
+  created_at: string;
+}
+
+export interface InitiativeParticipantPublic {
+  id: string;
+  display_name: string;
+  participation_type: "volunteer" | "supporter";
+  status: "registered" | "withdrawn" | "attended";
+  share_name_publicly: boolean;
+  joined_at: string;
+}
+
+export interface InitiativeUpdateEntry {
+  id: string;
+  initiative_id: string;
+  update_type: "update" | "reminder" | "outcome";
+  title: string;
+  content: string;
+  media_urls: string[];
+  created_at: string;
+}
+
+export interface InitiativeReportEntry {
+  id: string;
+  initiative_id: string;
+  reason: string;
+  details?: string | null;
+  status: "open" | "reviewed" | "dismissed";
+  created_at: string;
+}
+
+export interface CommunityInitiative {
+  id: string;
+  ngo_id: string;
+  created_by: string;
+  related_complaint_id?: string | null;
+  title: string;
+  type: InitiativeType;
+  action_type: InitiativeActionType;
+  category: InitiativeCategory;
+  description: string;
+  organization_name: string;
+  objective: string;
+  location: string;
+  latitude?: number | null;
+  longitude?: number | null;
+  starts_at: string;
+  expected_duration?: string | null;
+  registration_deadline?: string | null;
+  volunteer_requirements?: string | null;
+  max_volunteers?: number | null;
+  contact_info?: string | null;
+  participation_instructions?: string | null;
+  media_urls: string[];
+  status: InitiativeStatus;
+  moderation_note?: string | null;
+  outcome_summary?: string | null;
+  outcome_media_urls?: string[];
+  created_at: string;
+  updated_at: string;
+  organization: {
+    id: string;
+    name: string;
+    verified: boolean;
+    verification_status: NgoVerificationStatus;
+    city_state?: string | null;
+    website?: string | null;
+  };
+  related_complaint?: LinkedComplaintSummary | null;
+  volunteer_count: number;
+  supporter_count: number;
+  participant_count: number;
+  updates_count: number;
+  latest_update?: InitiativeUpdateEntry | null;
+  my_participation?: {
+    id: string;
+    participation_type: "volunteer" | "supporter";
+    status: string;
+    share_name_publicly: boolean;
+    created_at: string;
+  } | null;
+  distance_km?: number | null;
+  safety_notice?: string | null;
+  can_manage?: boolean;
+  participants?: InitiativeParticipantPublic[];
+  updates?: InitiativeUpdateEntry[];
+  reports?: InitiativeReportEntry[];
+}
+
+export interface InitiativeNotification {
+  id: string;
+  kind: "upcoming_reminder" | "update" | "reminder" | "outcome";
+  initiative_id: string;
+  initiative_title: string;
+  starts_at: string;
+  location: string;
+  title: string;
+  message: string;
+  created_at: string;
+}

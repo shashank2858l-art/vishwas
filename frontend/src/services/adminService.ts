@@ -1,6 +1,7 @@
 import api from "./api";
 import type { ApiResponse } from "./api";
 import type { ApiComplaint, ApiTimelineEntry } from "./complaintService";
+import type { CommunityInitiative, NgoOrganization } from "@/lib/types";
 
 export interface DashboardStats {
   total: number;
@@ -122,6 +123,38 @@ export const adminService = {
       expiresAt: string | null;
       tempToken?: string;
     }>;
+    return res.data;
+  },
+
+  async listNgos(status?: string) {
+    const qs = status ? `?status=${encodeURIComponent(status)}` : "";
+    const res = (await api.get(`/admin/ngos${qs}`)) as ApiResponse<NgoOrganization[]>;
+    return res.data || [];
+  },
+
+  async reviewNgo(id: string, decision: "verified" | "rejected" | "suspended", rejectionReason?: string) {
+    const res = (await api.post(`/admin/ngos/${id}/review`, {
+      decision,
+      ...(rejectionReason ? { rejection_reason: rejectionReason } : {}),
+    })) as ApiResponse<NgoOrganization>;
+    return res.data;
+  },
+
+  async listInitiatives(status?: string) {
+    const qs = status ? `?status=${encodeURIComponent(status)}` : "";
+    const res = (await api.get(`/admin/initiatives${qs}`)) as ApiResponse<CommunityInitiative[]>;
+    return res.data || [];
+  },
+
+  async moderateInitiative(
+    id: string,
+    decision: "approved" | "rejected" | "flagged",
+    moderationNote?: string
+  ) {
+    const res = (await api.post(`/admin/initiatives/${id}/moderate`, {
+      decision,
+      ...(moderationNote ? { moderation_note: moderationNote } : {}),
+    })) as ApiResponse<CommunityInitiative>;
     return res.data;
   },
 };
