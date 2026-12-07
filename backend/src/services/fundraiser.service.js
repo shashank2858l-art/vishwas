@@ -1,44 +1,65 @@
 /**
- * Fundraiser Service — Business logic for community support fundraisers.
+ * Fundraiser Service — Business logic for community support fundraisers and Razorpay charity payments.
  */
 
 const FundraiserModel = require('../models/fundraiser.model');
 const DonationModel = require('../models/donation.model');
+const AuditLogModel = require('../models/auditLog.model');
+const RazorpayService = require('./razorpay.service');
+const env = require('../config/env');
+const { FUNDRAISER_STATUS, AUDIT_ACTIONS } = require('../config/constants');
 const AppError = require('../utils/AppError');
 const logger = require('../utils/logger');
 
+const PUBLIC_FUNDRAISER_STATUSES = [
+  FUNDRAISER_STATUS.ACTIVE,
+  FUNDRAISER_STATUS.GOAL_REACHED,
+  FUNDRAISER_STATUS.COLLECTED,
+  FUNDRAISER_STATUS.COMPLETED,
+];
+
 const FundraiserService = {
   /**
-   * Create a new fundraiser campaign.
+   * Create a new fundraiser request (starts in pending_approval until admin approves).
    */
   async create(data, userId) {
+    const goalAmount = parseInt(data.goal_amount, 10);
+    if (!goalAmount || goalAmount < 1) {
+      throw AppError.badRequest('Goal amount must be at least ₹1');
+    }
+
     const fundraiser = await FundraiserModel.create({
-      title: data.title,
-      description: data.description,
+      title: String(data.title || '').trim(),
+      description: String(data.description || '').trim(),
       category: data.category || 'other',
-      goal_amount: data.goal_amount || 0,
+      goal_amount: goalAmount,
       raised_amount: 0,
       creator_id: userId || null,
-      creator_name: data.creator_name,
+      creator_name: data.creator_name || 'Anonymous',
       creator_email: data.creator_email || null,
       creator_phone: data.creator_phone || null,
-      upi_id: data.upi_id || null,
-      status: 'active',
+      upi_id: null,
+      status: FUNDRAISER_STATUS.PENDING_APPROVAL,
       donor_count: 0,
     });
 
-    logger.info(`Fundraiser created: ${fundraiser.id} by ${data.creator_name}`);
+    await AuditLogModel.create({
+      action: AUDIT_ACTIONS.FUNDRAISER_CREATED,
+      actor: userId || null,
+      metadata: { fundraiser_id: fundraiser.id, title: fundraiser.title, goal_amount: goalAmount },
+    });
+
+    logger.info(`Fundraiser request created (pending approval): ${fundraiser.id} by ${data.creator_name}`);
     return fundraiser;
   },
 
   /**
-   * Upload image to fundraiser
+   * Upload image to fundraiser.
    */
   async uploadImage(id, url, userId) {
     const fundraiser = await FundraiserModel.findById(id);
     if (!fundraiser) throw AppError.notFound('Fundraiser not found');
-    
-    // Optional: add authorization check to ensure only creator can upload
+
     if (fundraiser.creator_id && fundraiser.creator_id !== userId) {
       throw AppError.forbidden('You can only modify your own fundraisers');
     }
@@ -49,10 +70,47 @@ const FundraiserService = {
   },
 
   /**
-   * List fundraisers with optional filters.
+   * List public fundraisers (only admin-approved campaigns unless explicit status passed).
    */
   async list(filters = {}, page = 1, limit = 20) {
-    return FundraiserModel.list(filters, page, limit);
+    const queryFilters = { ...filters };
+    if (!queryFilters.status || queryFilters.status === 'public') {
+      delete queryFilters.status;
+      queryFilters.statuses = PUBLIC_FUNDRAISER_STATUSES;
+    } else if (queryFilters.status === 'active') {
+      // Show active campaigns plus goal_reached/collected so completed targets remain visible
+      delete queryFilters.status;
+      queryFilters.statuses = [
+        FUNDRAISER_STATUS.ACTIVE,
+        FUNDRAISER_STATUS.GOAL_REACHED,
+        FUNDRAISER_STATUS.COLLECTED,
+      ];
+    }
+    return FundraiserModel.list(queryFilters, page, limit);
+  },
+
+  /**
+   * List all fundraisers created by a user (including pending/rejected).
+   */
+  async listMyRequests(userId) {
+    if (!userId) throw AppError.unauthorized('Authentication required');
+    const result = await FundraiserModel.list({ creator_id: userId }, 1, 100);
+    return result.data || [];
+  },
+
+  /**
+   * List verified donations made by a user + total donated summary.
+   */
+  async listMyDonations(userId) {
+    if (!userId) throw AppError.unauthorized('Authentication required');
+    const donations = await DonationModel.findByDonorId(userId);
+    const verified = (donations || []).filter((d) => d.payment_status !== 'failed');
+    const totalDonated = verified.reduce((sum, d) => sum + (Number(d.amount) || 0), 0);
+    return {
+      total_donated: totalDonated,
+      total_count: verified.length,
+      donations: verified,
+    };
   },
 
   /**
@@ -65,46 +123,289 @@ const FundraiserService = {
   },
 
   /**
-   * Record a donation to a fundraiser.
+   * Create a Razorpay order for an approved active fundraiser (minimum ₹1).
    */
-  async donate(fundraiserId, data) {
+  async createRazorpayOrder(fundraiserId, data, user = null) {
     const fundraiser = await FundraiserModel.findById(fundraiserId);
     if (!fundraiser) throw AppError.notFound('Fundraiser not found');
-    if (fundraiser.status !== 'active') throw AppError.badRequest('This fundraiser is no longer accepting donations');
 
-    const amount = parseInt(data.amount, 10);
-    if (!amount || amount <= 0) throw AppError.badRequest('Invalid donation amount');
-
-    // Record the donation
-    const donation = await DonationModel.create({
-      fundraiser_id: fundraiserId,
-      donor_id: data.donor_id || null,
-      donor_name: data.donor_name || 'Anonymous',
-      amount,
-    });
-
-    // Update fundraiser totals
-    const newRaised = (fundraiser.raised_amount || 0) + amount;
-    const newDonorCount = (fundraiser.donor_count || 0) + 1;
-    const updates = {
-      raised_amount: newRaised,
-      donor_count: newDonorCount,
-    };
-
-    // Auto-complete if goal reached
-    if (fundraiser.goal_amount > 0 && newRaised >= fundraiser.goal_amount) {
-      updates.status = 'completed';
+    if (fundraiser.status !== FUNDRAISER_STATUS.ACTIVE) {
+      throw AppError.badRequest(
+        fundraiser.status === FUNDRAISER_STATUS.PENDING_APPROVAL
+          ? 'This fundraiser is awaiting admin approval'
+          : 'This fundraiser is no longer accepting donations'
+      );
     }
 
-    await FundraiserModel.update(fundraiserId, updates);
+    const amountRupees = Number(data?.amount);
+    if (!Number.isInteger(amountRupees) || amountRupees < 1) {
+      throw AppError.badRequest('Minimum donation amount is ₹1 (whole rupees)');
+    }
 
-    logger.info(`Donation of ₹${amount} to fundraiser ${fundraiserId} by ${data.donor_name || 'Anonymous'}`);
+    const amountPaise = amountRupees * 100;
+    const receipt = `vsh_${fundraiserId.slice(0, 8)}_${Date.now()}`;
+    const order = await RazorpayService.createOrder({
+      amountPaise,
+      currency: 'INR',
+      receipt,
+      notes: {
+        fundraiser_id: fundraiserId,
+        donor_id: user?.id || '',
+        donor_name: String(data?.donor_name || user?.name || 'Anonymous').slice(0, 80),
+      },
+    });
 
-    return { donation, new_total: newRaised };
+    return {
+      order_id: order.id,
+      amount: order.amount,
+      amount_rupees: amountRupees,
+      currency: order.currency || 'INR',
+      key_id: env.razorpayKeyId,
+      fundraiser: {
+        id: fundraiser.id,
+        title: fundraiser.title,
+      },
+    };
   },
 
   /**
-   * Get total raised across all fundraisers (for admin dashboard).
+   * Verify a Razorpay checkout payment cryptographically and record it idempotently.
+   */
+  async verifyRazorpayPayment(fundraiserId, payload, user = null) {
+    const {
+      razorpay_order_id: orderId,
+      razorpay_payment_id: paymentId,
+      razorpay_signature: signature,
+      donor_name: rawDonorName,
+    } = payload || {};
+
+    if (!orderId || !paymentId || !signature) {
+      throw AppError.badRequest('Missing Razorpay payment verification details');
+    }
+
+    const isSignatureValid = RazorpayService.verifyCheckoutSignature({
+      orderId,
+      paymentId,
+      signature,
+    });
+    if (!isSignatureValid) {
+      throw AppError.badRequest('Invalid Razorpay payment signature');
+    }
+
+    const fundraiser = await FundraiserModel.findById(fundraiserId);
+    if (!fundraiser) throw AppError.notFound('Fundraiser not found');
+
+    const testMode = env.razorpayKeyId.startsWith('rzp_test_');
+    const receipt = async (row, duplicate) => {
+      if (row.fundraiser_id !== fundraiserId || row.razorpay_order_id !== orderId ||
+          (row.donor_id ?? null) !== (user?.id ?? null)) {
+        throw AppError.badRequest('Payment does not belong to this fundraiser or donor');
+      }
+      const updated = await FundraiserModel.findById(fundraiserId);
+      return {
+        donation: {
+          id: row.id,
+          amount: row.amount,
+          razorpay_payment_id: row.razorpay_payment_id,
+          payment_status: row.payment_status,
+        },
+        duplicate,
+        new_total: updated.raised_amount,
+        fundraiser: updated,
+      };
+    };
+
+    // Idempotency check before contacting Razorpay or inserting
+    const existing = await DonationModel.findByRazorpayPaymentId(paymentId);
+    if (existing) return receipt(existing, true);
+
+    const [order, initialPayment] = await Promise.all([
+      RazorpayService.fetchOrder(orderId),
+      RazorpayService.fetchPayment(paymentId),
+    ]);
+    let payment = initialPayment;
+    if (order.id !== orderId || order.notes?.fundraiser_id !== fundraiserId ||
+        (order.notes?.donor_id || null) !== (user?.id ?? null) ||
+        order.currency !== 'INR' || !Number.isSafeInteger(order.amount) ||
+        order.amount < 100 || order.amount % 100 !== 0 || order.amount !== payment.amount) {
+      throw AppError.badRequest('Razorpay order does not match this donation');
+    }
+    if (payment.order_id !== orderId) {
+      throw AppError.badRequest('Razorpay payment does not match order');
+    }
+    if (payment.currency && payment.currency !== 'INR') {
+      throw AppError.badRequest('Only INR donations are supported');
+    }
+    if (payment.status === 'authorized') {
+      payment = await RazorpayService.capturePayment(paymentId, payment.amount, payment.currency || 'INR');
+    }
+    if (payment.status !== 'captured' || payment.id !== paymentId || payment.order_id !== orderId ||
+        payment.currency !== 'INR' || payment.amount !== order.amount) {
+      throw AppError.badRequest('Razorpay payment capture could not be confirmed');
+    }
+
+    const amountRupees = order.amount / 100;
+
+    const donorName = String(rawDonorName || user?.name || payment.notes?.donor_name || 'Anonymous').trim() || 'Anonymous';
+
+    let donation;
+    try {
+      donation = await DonationModel.create({
+        fundraiser_id: fundraiserId,
+        donor_id: user?.id || null,
+        donor_name: donorName,
+        donor_email: user?.email || payment.email || null,
+        amount: amountRupees,
+        currency: 'INR',
+        razorpay_order_id: orderId,
+        razorpay_payment_id: paymentId,
+        payment_status: testMode ? 'test_verified' : 'verified',
+        verified_at: new Date().toISOString(),
+      });
+    } catch (err) {
+      if (err.code === '23505') {
+        const duplicateRow = await DonationModel.findByRazorpayPaymentId(paymentId);
+        if (duplicateRow) return receipt(duplicateRow, true);
+      }
+      throw err;
+    }
+
+    await AuditLogModel.create({
+      action: AUDIT_ACTIONS.DONATION_VERIFIED,
+      actor: user?.id || null,
+      metadata: {
+        fundraiser_id: fundraiserId,
+        donation_id: donation.id,
+        razorpay_payment_id: paymentId,
+        razorpay_order_id: orderId,
+        amount: amountRupees,
+        test_mode: testMode,
+      },
+    });
+
+    logger.info(`Verified Razorpay donation of ₹${amountRupees} (${paymentId}) to fundraiser ${fundraiserId}`);
+
+    return receipt(donation, false);
+  },
+
+  /**
+   * Legacy unverified direct donation endpoint disabled.
+   */
+  async donate() {
+    const err = AppError.badRequest('Unverified donations are disabled. Complete payment via Razorpay.');
+    err.statusCode = 410;
+    throw err;
+  },
+
+  /**
+   * Admin: list all fundraisers across all statuses for the Charity Funds queue.
+   */
+  async adminList(filters = {}) {
+    return FundraiserModel.list(filters, 1, 100);
+  },
+
+  /**
+   * Admin: list all verified Razorpay donations.
+   */
+  async adminListDonations(limit = 100) {
+    return DonationModel.listAllVerified(limit);
+  },
+
+  /**
+   * Admin: approve or reject a funding request.
+   */
+  async adminReview(fundraiserId, decision, rejectionReason, adminId) {
+    const fundraiser = await FundraiserModel.findById(fundraiserId);
+    if (!fundraiser) throw AppError.notFound('Fundraiser not found');
+
+    if (!['approved', 'rejected'].includes(decision)) {
+      throw AppError.badRequest('Decision must be approved or rejected');
+    }
+
+    if (decision === 'rejected') {
+      const reason = String(rejectionReason || '').trim();
+      if (reason.length < 3) {
+        throw AppError.badRequest('Rejection reason must be at least 3 characters');
+      }
+      const updated = await FundraiserModel.update(fundraiserId, {
+        status: FUNDRAISER_STATUS.REJECTED,
+        rejection_reason: reason,
+        approved_by: adminId,
+        approved_at: new Date().toISOString(),
+      });
+      await AuditLogModel.create({
+        action: AUDIT_ACTIONS.FUNDRAISER_REVIEWED,
+        actor: adminId,
+        metadata: { fundraiser_id: fundraiserId, decision, reason },
+      });
+      return updated;
+    }
+
+    if (![FUNDRAISER_STATUS.PENDING_APPROVAL, FUNDRAISER_STATUS.REJECTED].includes(fundraiser.status)) {
+      throw AppError.badRequest(`Cannot approve fundraiser in status: ${fundraiser.status}`);
+    }
+
+    const updated = await FundraiserModel.update(fundraiserId, {
+      status: FUNDRAISER_STATUS.ACTIVE,
+      approved_by: adminId,
+      approved_at: new Date().toISOString(),
+      rejection_reason: null,
+    });
+
+    await AuditLogModel.create({
+      action: AUDIT_ACTIONS.FUNDRAISER_REVIEWED,
+      actor: adminId,
+      metadata: { fundraiser_id: fundraiserId, decision },
+    });
+
+    logger.info(`Fundraiser ${fundraiserId} approved by admin ${adminId}`);
+    return updated;
+  },
+
+  /**
+   * Admin: tick/mark a goal-reached fundraiser as collected.
+   */
+  async adminMarkCollected(fundraiserId, note, adminId) {
+    const fundraiser = await FundraiserModel.findById(fundraiserId);
+    if (!fundraiser) throw AppError.notFound('Fundraiser not found');
+
+    if (fundraiser.status === FUNDRAISER_STATUS.COLLECTED) {
+      return fundraiser;
+    }
+
+    const isTargetMet =
+      fundraiser.status === FUNDRAISER_STATUS.GOAL_REACHED ||
+      fundraiser.status === FUNDRAISER_STATUS.COMPLETED ||
+      (fundraiser.goal_amount > 0 && (fundraiser.raised_amount || 0) >= fundraiser.goal_amount);
+
+    if (!isTargetMet) {
+      throw AppError.badRequest('Cannot mark as collected until the expected goal amount has been raised');
+    }
+
+    const updated = await FundraiserModel.update(fundraiserId, {
+      status: FUNDRAISER_STATUS.COLLECTED,
+      collected_by: adminId,
+      collected_at: new Date().toISOString(),
+      collection_note: note ? String(note).trim() : null,
+    });
+
+    await AuditLogModel.create({
+      action: AUDIT_ACTIONS.FUNDRAISER_COLLECTED,
+      actor: adminId,
+      metadata: {
+        fundraiser_id: fundraiserId,
+        raised_amount: fundraiser.raised_amount,
+        goal_amount: fundraiser.goal_amount,
+        note: note || null,
+      },
+    });
+
+    logger.info(`Fundraiser ${fundraiserId} marked collected by admin ${adminId}`);
+    return updated;
+  },
+
+  /**
+   * Get total raised across all approved fundraisers (for admin dashboard).
    */
   async getTotalRaised() {
     return FundraiserModel.getTotalRaised();

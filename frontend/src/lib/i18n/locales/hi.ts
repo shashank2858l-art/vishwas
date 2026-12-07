@@ -1051,4 +1051,10 @@ export const hi: Record<TranslationKey, string> = {
   "admin.init.moderateFailed": "पहल मॉडरेशन स्थिति अपडेट नहीं की जा सकी.",
   "admin.init.flagBtn": "झंडा",
   "admin.init.moderateTitle": "मध्यम \"{title}\"",
+  "support.tab.myDonations": "My Donations",
+  "support.feed.verifying": "Verifying payment...",
+  "support.feed.payRazorpay": "Pay {amount} via Razorpay",
+  "support.feed.goalReached": "Goal Reached",
+  "support.feed.collected": "Funds Collected",
+  "admin.tab.charity": "Charity Funds",
 };

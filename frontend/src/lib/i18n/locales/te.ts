@@ -1051,4 +1051,10 @@ export const te: Record<TranslationKey, string> = {
   "admin.init.moderateFailed": "చొరవ నియంత్రణ స్థితిని నవీకరించడం సాధ్యపడలేదు.",
   "admin.init.flagBtn": "జెండా",
   "admin.init.moderateTitle": "మోడరేట్ \"{title}\"",
+  "support.tab.myDonations": "My Donations",
+  "support.feed.verifying": "Verifying payment...",
+  "support.feed.payRazorpay": "Pay {amount} via Razorpay",
+  "support.feed.goalReached": "Goal Reached",
+  "support.feed.collected": "Funds Collected",
+  "admin.tab.charity": "Charity Funds",
 };

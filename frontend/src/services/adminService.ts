@@ -33,6 +33,45 @@ interface AIAnalysis {
   spam_score: number;
 }
 
+export interface AdminFundraiser {
+  id: string;
+  title: string;
+  description: string;
+  category: string;
+  goal_amount: number;
+  raised_amount: number;
+  creator_name: string;
+  creator_email: string | null;
+  status: string;
+  donor_count: number;
+  rejection_reason?: string | null;
+  approved_at?: string | null;
+  collected_at?: string | null;
+  collection_note?: string | null;
+  created_at: string;
+}
+
+export interface AdminDonation {
+  id: string;
+  fundraiser_id: string;
+  donor_id: string | null;
+  donor_name: string;
+  donor_email: string | null;
+  amount: number;
+  currency: string;
+  razorpay_order_id: string | null;
+  razorpay_payment_id: string | null;
+  payment_status: string;
+  verified_at: string | null;
+  created_at: string;
+  fundraiser?: {
+    id: string;
+    title: string;
+    category: string;
+    status: string;
+  } | null;
+}
+
 export const adminService = {
   async getDashboardStats() {
     const res = (await api.get("/admin/dashboard-stats")) as ApiResponse<DashboardStats>;
@@ -155,6 +194,32 @@ export const adminService = {
       decision,
       ...(moderationNote ? { moderation_note: moderationNote } : {}),
     })) as ApiResponse<CommunityInitiative>;
+    return res.data;
+  },
+
+  async listFundraisers(status?: string) {
+    const qs = status ? `?status=${encodeURIComponent(status)}` : "";
+    const res = (await api.get(`/admin/fundraisers${qs}`)) as ApiResponse<AdminFundraiser[]>;
+    return res.data || [];
+  },
+
+  async listDonations(limit = 100) {
+    const res = (await api.get(`/admin/donations?limit=${limit}`)) as ApiResponse<AdminDonation[]>;
+    return res.data || [];
+  },
+
+  async reviewFundraiser(id: string, decision: "approved" | "rejected", rejectionReason?: string) {
+    const res = (await api.post(`/admin/fundraisers/${id}/review`, {
+      decision,
+      ...(rejectionReason ? { rejection_reason: rejectionReason } : {}),
+    })) as ApiResponse<AdminFundraiser>;
+    return res.data;
+  },
+
+  async markFundraiserCollected(id: string, collectionNote?: string) {
+    const res = (await api.post(`/admin/fundraisers/${id}/collect`, {
+      ...(collectionNote ? { collection_note: collectionNote } : {}),
+    })) as ApiResponse<AdminFundraiser>;
     return res.data;
   },
 };

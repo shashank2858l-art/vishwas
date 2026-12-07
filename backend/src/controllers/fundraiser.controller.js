@@ -1,5 +1,5 @@
 /**
- * Fundraiser Controller — Thin handler layer for fundraiser routes.
+ * Fundraiser Controller — Thin handler layer for fundraiser & Razorpay donation routes.
  */
 
 const FundraiserService = require('../services/fundraiser.service');
@@ -12,20 +12,28 @@ const FundraiserController = {
       if (!req.file) {
         return sendSuccess(res, null, 'No file uploaded', 400);
       }
-      
+
       const url = await UploadService.uploadFile(req.file.buffer, req.file.originalname, req.file.mimetype);
       const fundraiser = await FundraiserService.uploadImage(req.params.id, url, req.user.id);
-      
+
       return sendSuccess(res, fundraiser, 'Image uploaded successfully');
     } catch (err) {
       next(err);
     }
   },
+
   async create(req, res, next) {
     try {
       const userId = req.user?.id || null;
-      const result = await FundraiserService.create(req.body, userId);
-      return sendSuccess(res, result, 'Fundraiser created successfully', 201);
+      const result = await FundraiserService.create(
+        {
+          ...req.body,
+          creator_name: req.user?.name || req.body.creator_name || 'Anonymous',
+          creator_email: req.user?.email || req.body.creator_email || null,
+        },
+        userId
+      );
+      return sendSuccess(res, result, 'Funding request submitted for admin approval', 201);
     } catch (err) {
       next(err);
     }
@@ -37,8 +45,26 @@ const FundraiserController = {
       const filters = {};
       if (status) filters.status = status;
       if (category) filters.category = category;
-      const result = await FundraiserService.list(filters, parseInt(page), parseInt(limit));
+      const result = await FundraiserService.list(filters, parseInt(page, 10) || 1, parseInt(limit, 10) || 20);
       return sendSuccess(res, result, 'Fundraisers retrieved');
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  async myRequests(req, res, next) {
+    try {
+      const items = await FundraiserService.listMyRequests(req.user.id);
+      return sendSuccess(res, items, 'Your funding requests retrieved');
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  async myDonations(req, res, next) {
+    try {
+      const summary = await FundraiserService.listMyDonations(req.user.id);
+      return sendSuccess(res, summary, 'Your verified donations retrieved');
     } catch (err) {
       next(err);
     }
@@ -53,13 +79,30 @@ const FundraiserController = {
     }
   },
 
+  async createRazorpayOrder(req, res, next) {
+    try {
+      const result = await FundraiserService.createRazorpayOrder(req.params.id, req.body, req.user || null);
+      return sendSuccess(res, result, 'Razorpay order created', 201);
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  async verifyRazorpayPayment(req, res, next) {
+    try {
+      const result = await FundraiserService.verifyRazorpayPayment(req.params.id, req.body, req.user || null);
+      const message = result.duplicate
+        ? 'Payment already verified and recorded'
+        : 'Payment verified and donation recorded';
+      return sendSuccess(res, result, message);
+    } catch (err) {
+      next(err);
+    }
+  },
+
   async donate(req, res, next) {
     try {
-      const result = await FundraiserService.donate(req.params.id, {
-        ...req.body,
-        donor_id: req.user?.id || null,
-      });
-      return sendSuccess(res, result, 'Donation recorded successfully');
+      await FundraiserService.donate();
     } catch (err) {
       next(err);
     }

@@ -45,7 +45,12 @@ import { Textarea } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
 import { Timeline, type TimelineStep } from "@/components/ui/Timeline";
 import { ProtectedRoute } from "@/components/layout/ProtectedRoute";
-import { adminService, type DashboardStats } from "@/services/adminService";
+import {
+  adminService,
+  type DashboardStats,
+  type AdminFundraiser,
+  type AdminDonation,
+} from "@/services/adminService";
 import { complaintService, type ApiComplaint } from "@/services/complaintService";
 import api from "@/services/api";
 import { mapApiComplaintToFrontend, mapApiTimelineToFrontend } from "@/lib/apiTransformers";
@@ -79,9 +84,15 @@ function AdminDashboard() {
   const [filterStatus, setFilterStatus] = useState<ComplaintStatus | "all">("all");
   const [selectedComplaint, setSelectedComplaint] = useState<Complaint | null>(null);
   const [showFilters, setShowFilters] = useState(false);
-  const [activeTab, setActiveTab] = useState<'all' | 'pending' | 'critical' | 'rejected' | 'ngos' | 'initiatives'>('all');
+  const [activeTab, setActiveTab] = useState<'all' | 'pending' | 'critical' | 'rejected' | 'ngos' | 'initiatives' | 'charity'>('all');
   const [ngos, setNgos] = useState<NgoOrganization[]>([]);
   const [initiatives, setInitiatives] = useState<CommunityInitiative[]>([]);
+  const [fundraisers, setFundraisers] = useState<AdminFundraiser[]>([]);
+  const [donations, setDonations] = useState<AdminDonation[]>([]);
+  const [charityFilter, setCharityFilter] = useState<'all' | 'pending_approval' | 'active' | 'goal_reached' | 'collected' | 'rejected'>('all');
+  const [charityRejectTarget, setCharityRejectTarget] = useState<AdminFundraiser | null>(null);
+  const [charityRejectReason, setCharityRejectReason] = useState("");
+  const [charityActionBusyId, setCharityActionBusyId] = useState<string | null>(null);
   const [ngoRejectTarget, setNgoRejectTarget] = useState<{ org: NgoOrganization; decision: "rejected" | "suspended" } | null>(null);
   const [ngoRejectReason, setNgoRejectReason] = useState("");
   const [initModTarget, setInitModTarget] = useState<{ init: CommunityInitiative; decision: "rejected" | "flagged" } | null>(null);
@@ -120,13 +131,15 @@ function AdminDashboard() {
     setIsLoading(true);
     setLoadError("");
     try {
-      const [statsRes, complaintsRes, charityRes, assigneeList, ngoList, initList] = await Promise.all([
+      const [statsRes, complaintsRes, charityRes, assigneeList, ngoList, initList, fundraiserList, donationList] = await Promise.all([
         adminService.getDashboardStats().catch(() => null),
         complaintService.list({ page: 1, limit: 100 }),
         api.get("/fundraisers/total-raised").catch(() => null) as Promise<{ data?: { total?: number } } | null>,
         adminService.getAssignees().catch(() => []),
         adminService.listNgos().catch(() => []),
         adminService.listInitiatives().catch(() => []),
+        adminService.listFundraisers().catch(() => []),
+        adminService.listDonations(100).catch(() => []),
       ]);
 
       if (statsRes) setStats(statsRes);
@@ -134,6 +147,8 @@ function AdminDashboard() {
       setAssignees(assigneeList);
       setNgos(ngoList);
       setInitiatives(initList);
+      setFundraisers(fundraiserList);
+      setDonations(donationList);
 
       if (complaintsRes?.data) {
         const mapped = complaintsRes.data.map((c: ApiComplaint) => mapApiComplaintToFrontend(c));
@@ -443,9 +458,15 @@ function AdminDashboard() {
             { label: t("admin.stat.inProgress"), value: computedStats.inProgress, icon: Users, color: "text-sky-400" },
             { label: t("admin.stat.resolved"), value: computedStats.resolved, icon: CheckCircle2, color: "text-success" },
             { label: t("admin.stat.critical"), value: computedStats.critical, icon: AlertTriangle, color: "text-danger" },
-            { label: t("admin.stat.charity"), value: formatCurrency(charityTotal), icon: Heart, color: "text-accent" },
+            { label: t("admin.stat.charity"), value: formatCurrency(charityTotal), icon: Heart, color: "text-accent", onClick: () => setActiveTab('charity') },
           ].map((stat) => (
-            <Card key={stat.label} variant="solid" padding="md">
+            <Card
+              key={stat.label}
+              variant="solid"
+              padding="md"
+              className={stat.onClick ? "cursor-pointer hover:border-accent/50 transition-colors" : undefined}
+              onClick={stat.onClick}
+            >
               <div className="flex items-center gap-2">
                 <stat.icon size={18} className={stat.color} />
                 <span className="text-sm text-text-secondary">{stat.label}</span>
@@ -496,6 +517,7 @@ function AdminDashboard() {
             { id: 'rejected' as const, label: t("admin.tab.rejected"), icon: XCircle },
             { id: 'ngos' as const, label: `${t("admin.tab.ngos")} (${ngos.filter((n) => n.verification_status === 'pending').length})`, icon: Building2 },
             { id: 'initiatives' as const, label: `${t("admin.tab.initiatives")} (${initiatives.filter((i) => i.status === 'pending_review' || i.status === 'flagged').length})`, icon: Sparkles },
+            { id: 'charity' as const, label: `${t("admin.tab.charity")} (${fundraisers.filter((f) => f.status === 'pending_approval' || f.status === 'goal_reached').length})`, icon: Heart },
           ].map(tab => (
             <Button
               key={tab.id}
@@ -702,8 +724,263 @@ function AdminDashboard() {
           </Card>
         )}
 
+        {/* CHARITY FUNDS & VERIFIED RAZORPAY DONATIONS */}
+        {activeTab === 'charity' && (
+          <div className="space-y-6 mb-6">
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+              <Card variant="outline" padding="md" className="border-warning/30 bg-warning/5">
+                <p className="text-xs font-semibold uppercase text-warning">Pending Approval</p>
+                <p className="text-2xl font-bold text-warning mt-1">
+                  {fundraisers.filter((f) => f.status === "pending_approval").length}
+                </p>
+              </Card>
+              <Card variant="outline" padding="md" className="border-accent/30 bg-accent/5">
+                <p className="text-xs font-semibold uppercase text-accent">Active Campaigns</p>
+                <p className="text-2xl font-bold text-accent mt-1">
+                  {fundraisers.filter((f) => f.status === "active").length}
+                </p>
+              </Card>
+              <Card variant="outline" padding="md" className="border-success/30 bg-success/5">
+                <p className="text-xs font-semibold uppercase text-success">Goal Reached (To Tick)</p>
+                <p className="text-2xl font-bold text-success mt-1">
+                  {fundraisers.filter((f) => f.status === "goal_reached" || (f.status === "active" && f.goal_amount > 0 && f.raised_amount >= f.goal_amount)).length}
+                </p>
+              </Card>
+              <Card variant="outline" padding="md">
+                <p className="text-xs font-semibold uppercase text-text-muted">Verified Razorpay Raised</p>
+                <p className="text-2xl font-bold text-text-primary mt-1">{formatCurrency(charityTotal)}</p>
+              </Card>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              {(
+                [
+                  { id: "all", label: "All Requests" },
+                  { id: "pending_approval", label: "Pending Approval" },
+                  { id: "active", label: "Active" },
+                  { id: "goal_reached", label: "Goal Reached" },
+                  { id: "collected", label: "Collected" },
+                  { id: "rejected", label: "Rejected" },
+                ] as const
+              ).map((f) => (
+                <Button
+                  key={f.id}
+                  variant={charityFilter === f.id ? "primary" : "secondary"}
+                  size="sm"
+                  onClick={() => setCharityFilter(f.id)}
+                >
+                  {f.label}
+                </Button>
+              ))}
+            </div>
+
+            <Card variant="outline" padding="none" className="overflow-hidden border-border/50">
+              <div className="px-5 py-4 border-b border-border/40 bg-bg-surface">
+                <h3 className="font-bold text-text-primary">Funding Requests & Collection Approval</h3>
+                <p className="text-xs text-text-muted mt-0.5">
+                  Approve requests before they appear publicly. Once the expected goal is raised into Razorpay, tick Mark Collected.
+                </p>
+              </div>
+              {fundraisers.filter((f) => charityFilter === "all" || f.status === charityFilter).length === 0 ? (
+                <div className="p-10 text-center text-text-muted text-sm">
+                  No charity funding requests in this view.
+                </div>
+              ) : (
+                <div className="divide-y divide-border/40">
+                  {fundraisers
+                    .filter((f) => charityFilter === "all" || f.status === charityFilter)
+                    .map((fund) => {
+                      const pct = fund.goal_amount > 0 ? Math.min(100, Math.round((fund.raised_amount / fund.goal_amount) * 100)) : 0;
+                      const readyToCollect =
+                        fund.status === "goal_reached" ||
+                        fund.status === "completed" ||
+                        (fund.status === "active" && fund.goal_amount > 0 && fund.raised_amount >= fund.goal_amount);
+                      const statusVariant =
+                        fund.status === "collected"
+                          ? "success"
+                          : fund.status === "goal_reached"
+                          ? "warning"
+                          : fund.status === "active"
+                          ? "accent"
+                          : fund.status === "rejected"
+                          ? "danger"
+                          : "warning";
+
+                      return (
+                        <div key={fund.id} className="p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                          <div className="space-y-1.5 min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-semibold text-base text-text-primary">{fund.title}</span>
+                              <Badge variant={statusVariant}>
+                                {fund.status === "pending_approval"
+                                  ? "Pending Approval"
+                                  : fund.status === "goal_reached"
+                                  ? "Goal Reached"
+                                  : fund.status === "collected"
+                                  ? "Collected ✓"
+                                  : fund.status}
+                              </Badge>
+                              <Badge variant="outline">{fund.category}</Badge>
+                            </div>
+                            <p className="text-sm text-text-secondary line-clamp-2">{fund.description}</p>
+                            <div className="max-w-md pt-1">
+                              <div className="flex justify-between text-xs font-medium mb-1">
+                                <span className="text-accent">Raised: {formatCurrency(fund.raised_amount)}</span>
+                                <span className="text-text-muted">Goal: {formatCurrency(fund.goal_amount)} ({pct}%)</span>
+                              </div>
+                              <div className="h-1.5 w-full bg-bg-surface rounded-full overflow-hidden">
+                                <div className="h-full bg-accent" style={{ width: `${pct}%` }} />
+                              </div>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-3 text-xs text-text-muted pt-1">
+                              <span>By: {fund.creator_name}{fund.creator_email ? ` (${fund.creator_email})` : ""}</span>
+                              <span>•</span>
+                              <span>{fund.donor_count} verified donors</span>
+                              <span>•</span>
+                              <span>{formatDateTime(fund.created_at)}</span>
+                            </div>
+                            {fund.rejection_reason && (
+                              <p className="text-xs text-danger">Rejected: {fund.rejection_reason}</p>
+                            )}
+                            {fund.collected_at && (
+                              <p className="text-xs text-success">
+                                Marked collected on {formatDateTime(fund.collected_at)}
+                              </p>
+                            )}
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            {(fund.status === "pending_approval" || fund.status === "rejected") && (
+                              <Button
+                                variant="primary"
+                                size="sm"
+                                loading={charityActionBusyId === fund.id}
+                                icon={<CheckCircle2 size={14} />}
+                                onClick={async () => {
+                                  setCharityActionBusyId(fund.id);
+                                  try {
+                                    await adminService.reviewFundraiser(fund.id, "approved");
+                                    await loadData();
+                                    setActionNotice({ type: "success", text: `"${fund.title}" approved and live for Razorpay donations.` });
+                                  } catch (err) {
+                                    setActionNotice({ type: "error", text: err instanceof Error ? err.message : "Could not approve fundraiser." });
+                                  } finally {
+                                    setCharityActionBusyId(null);
+                                  }
+                                }}
+                              >
+                                {t("admin.approve")}
+                              </Button>
+                            )}
+                            {fund.status === "pending_approval" && (
+                              <Button
+                                variant="danger"
+                                size="sm"
+                                icon={<XCircle size={14} />}
+                                onClick={() => {
+                                  setCharityRejectTarget(fund);
+                                  setCharityRejectReason("");
+                                }}
+                              >
+                                {t("admin.reject")}
+                              </Button>
+                            )}
+                            {readyToCollect && (
+                              <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border border-success/40 bg-success/10 text-success text-sm font-medium cursor-pointer hover:bg-success/15">
+                                <input
+                                  type="checkbox"
+                                  checked={false}
+                                  disabled={charityActionBusyId === fund.id}
+                                  onChange={async () => {
+                                    setCharityActionBusyId(fund.id);
+                                    try {
+                                      await adminService.markFundraiserCollected(fund.id, "Goal collected via Razorpay");
+                                      await loadData();
+                                      setActionNotice({ type: "success", text: `"${fund.title}" ticked as collected.` });
+                                    } catch (err) {
+                                      setActionNotice({ type: "error", text: err instanceof Error ? err.message : "Could not mark fundraiser collected." });
+                                    } finally {
+                                      setCharityActionBusyId(null);
+                                    }
+                                  }}
+                                  className="h-4 w-4 accent-emerald-600 rounded"
+                                />
+                                <span>Mark Goal Collected</span>
+                              </label>
+                            )}
+                            {fund.status === "collected" && (
+                              <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border border-success/30 bg-success/10 text-success text-sm font-medium">
+                                <input type="checkbox" checked readOnly className="h-4 w-4 accent-emerald-600 rounded" />
+                                <span>Collected</span>
+                              </label>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                </div>
+              )}
+            </Card>
+
+            {/* Verified Razorpay Transactions Ledger */}
+            <Card variant="outline" padding="none" className="overflow-hidden border-border/50">
+              <div className="px-5 py-4 border-b border-border/40 bg-bg-surface">
+                <h3 className="font-bold text-text-primary">Verified Razorpay Transactions (₹1+)</h3>
+                <p className="text-xs text-text-muted mt-0.5">
+                  Deduplicated by unique Razorpay Payment ID. Every verified ₹1+ transaction appears below.
+                </p>
+              </div>
+              {donations.length === 0 ? (
+                <div className="p-10 text-center text-text-muted text-sm">
+                  No verified Razorpay transactions recorded yet.
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm text-left">
+                    <thead className="bg-bg-surface text-xs uppercase text-text-muted border-b border-border/40">
+                      <tr>
+                        <th className="px-4 py-3">Donor</th>
+                        <th className="px-4 py-3">Campaign</th>
+                        <th className="px-4 py-3">Amount</th>
+                        <th className="px-4 py-3">Razorpay Payment ID</th>
+                        <th className="px-4 py-3">Status</th>
+                        <th className="px-4 py-3">Verified At</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border/40">
+                      {donations.map((d) => (
+                        <tr key={d.id} className="hover:bg-bg-surface/50">
+                          <td className="px-4 py-3">
+                            <p className="font-medium text-text-primary">{d.donor_name}</p>
+                            {d.donor_email && <p className="text-xs text-text-muted">{d.donor_email}</p>}
+                          </td>
+                          <td className="px-4 py-3 text-text-secondary">
+                            {d.fundraiser?.title || d.fundraiser_id}
+                          </td>
+                          <td className="px-4 py-3 font-bold text-accent">
+                            {formatCurrency(d.amount)}
+                          </td>
+                          <td className="px-4 py-3 font-mono text-xs text-text-secondary">
+                            {d.razorpay_payment_id || "—"}
+                          </td>
+                          <td className="px-4 py-3">
+                            <Badge variant="success" size="sm">Verified</Badge>
+                          </td>
+                          <td className="px-4 py-3 text-xs text-text-muted">
+                            {formatDateTime(d.verified_at || d.created_at)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </Card>
+          </div>
+        )}
+
         {/* Complaints Queue & Search/Table */}
-        {activeTab !== 'ngos' && activeTab !== 'initiatives' && (
+        {activeTab !== 'ngos' && activeTab !== 'initiatives' && activeTab !== 'charity' && (
         <>
 
         {/* Search + Filters */}
@@ -1285,6 +1562,51 @@ function AdminDashboard() {
               </Button>
               <Button type="submit" variant="danger" size="sm" disabled={initModNote.trim().length < 5}>
                 {t("common.submit")}
+              </Button>
+            </div>
+          </form>
+        </Modal>
+
+        {/* Charity Fundraiser Reject Modal */}
+        <Modal
+          open={!!charityRejectTarget}
+          onClose={() => { setCharityRejectTarget(null); setCharityRejectReason(""); }}
+          title={charityRejectTarget ? `Reject "${charityRejectTarget.title}"` : "Reject Funding Request"}
+          size="sm"
+        >
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!charityRejectTarget) return;
+              setCharityActionBusyId(charityRejectTarget.id);
+              try {
+                await adminService.reviewFundraiser(charityRejectTarget.id, "rejected", charityRejectReason);
+                setCharityRejectTarget(null);
+                setCharityRejectReason("");
+                await loadData();
+                setActionNotice({ type: "success", text: "Funding request rejected." });
+              } catch (err) {
+                setActionNotice({ type: "error", text: err instanceof Error ? err.message : "Could not reject funding request." });
+              } finally {
+                setCharityActionBusyId(null);
+              }
+            }}
+            className="space-y-4"
+          >
+            <Textarea
+              label={t("admin.rejectModal.reasonLabel")}
+              placeholder="Explain why this funding request cannot be approved..."
+              value={charityRejectReason}
+              onChange={(e) => setCharityRejectReason(e.target.value)}
+              className="min-h-[84px]"
+              required
+            />
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="secondary" size="sm" onClick={() => setCharityRejectTarget(null)}>
+                {t("common.cancel")}
+              </Button>
+              <Button type="submit" variant="danger" size="sm" disabled={charityRejectReason.trim().length < 3 || !!charityActionBusyId}>
+                {t("admin.rejectModal.confirm")}
               </Button>
             </div>
           </form>

@@ -1051,4 +1051,10 @@ export const kn: Record<TranslationKey, string> = {
   "admin.init.moderateFailed": "ಉಪಕ್ರಮದ ಮಾಡರೇಶನ್ ಸ್ಥಿತಿಯನ್ನು ನವೀಕರಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ.",
   "admin.init.flagBtn": "ಧ್ವಜ",
   "admin.init.moderateTitle": "ಮಧ್ಯಮ \"{title}\"",
+  "support.tab.myDonations": "My Donations",
+  "support.feed.verifying": "Verifying payment...",
+  "support.feed.payRazorpay": "Pay {amount} via Razorpay",
+  "support.feed.goalReached": "Goal Reached",
+  "support.feed.collected": "Funds Collected",
+  "admin.tab.charity": "Charity Funds",
 };

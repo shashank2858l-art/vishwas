@@ -1051,4 +1051,10 @@ export const pa: Record<TranslationKey, string> = {
   "admin.init.moderateFailed": "ਪਹਿਲ ਸੰਚਾਲਨ ਸਥਿਤੀ ਨੂੰ ਅੱਪਡੇਟ ਨਹੀਂ ਕੀਤਾ ਜਾ ਸਕਿਆ।",
   "admin.init.flagBtn": "ਝੰਡਾ",
   "admin.init.moderateTitle": "ਮੱਧਮ \"{title}\"",
+  "support.tab.myDonations": "My Donations",
+  "support.feed.verifying": "Verifying payment...",
+  "support.feed.payRazorpay": "Pay {amount} via Razorpay",
+  "support.feed.goalReached": "Goal Reached",
+  "support.feed.collected": "Funds Collected",
+  "admin.tab.charity": "Charity Funds",
 };

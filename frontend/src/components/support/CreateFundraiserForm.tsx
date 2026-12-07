@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Heart, CheckCircle2, AlertTriangle, UploadCloud, X } from "lucide-react";
+import { Heart, CheckCircle2, AlertTriangle, UploadCloud, X, ShieldCheck } from "lucide-react";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
@@ -18,18 +18,17 @@ export function CreateFundraiserForm({ onSuccess }: CreateFundraiserFormProps = 
   const router = useRouter();
   const { user } = useAuth();
   const { t } = useI18n();
-  
+
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
   const [error, setError] = useState("");
   const [imageFile, setImageFile] = useState<File | null>(null);
-  
+
   const [formData, setFormData] = useState({
     title: "",
     description: "",
     category: "medical",
     goalAmount: "",
-    upiId: "",
   });
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
@@ -42,17 +41,22 @@ export function CreateFundraiserForm({ onSuccess }: CreateFundraiserFormProps = 
       setError(t("support.form.loginErr"));
       return;
     }
-    
+
+    const goal = parseInt(formData.goalAmount, 10);
+    if (!Number.isInteger(goal) || goal < 1) {
+      setError("Goal amount must be at least ₹1.");
+      return;
+    }
+
     setLoading(true);
     setError("");
-    
+
     try {
       const res = await api.post("/fundraisers", {
         title: formData.title,
         description: formData.description,
         category: formData.category,
-        goal_amount: parseInt(formData.goalAmount),
-        upi_id: formData.upiId,
+        goal_amount: goal,
         creator_name: user.name || "Anonymous",
         creator_email: user.email || "",
       });
@@ -66,24 +70,21 @@ export function CreateFundraiserForm({ onSuccess }: CreateFundraiserFormProps = 
           headers: { "Content-Type": "multipart/form-data" },
         });
       }
-      
+
       setSuccess(true);
-      // Reset form
       setFormData({
         title: "",
         description: "",
         category: "medical",
         goalAmount: "",
-        upiId: "",
       });
       setImageFile(null);
-      
+
       if (onSuccess) {
         setTimeout(() => {
           onSuccess();
         }, 2000);
       }
-      
     } catch (err) {
       setError(err instanceof Error ? err.message : t("support.form.createErr"));
     } finally {
@@ -200,39 +201,39 @@ export function CreateFundraiserForm({ onSuccess }: CreateFundraiserFormProps = 
                 <p className="text-sm font-medium">{t("support.form.uploadClick")}</p>
                 <p className="text-xs text-text-secondary mt-1">{t("support.form.uploadHint")}</p>
               </div>
-              <input 
-                type="file" 
-                className="hidden" 
+              <input
+                type="file"
+                className="hidden"
                 accept="image/jpeg, image/png, image/webp"
                 onChange={(e) => {
                   if (e.target.files && e.target.files[0]) {
                     setImageFile(e.target.files[0]);
                   }
-                }} 
+                }}
               />
             </label>
           )}
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <Input
-            label={t("support.form.goalLabel")}
-            name="goalAmount"
-            type="number"
-            min="100"
-            placeholder={t("support.form.goalPh")}
-            value={formData.goalAmount}
-            onChange={handleChange}
-            required
-          />
-          <Input
-            label={t("support.form.upiLabel")}
-            name="upiId"
-            placeholder={t("support.form.upiPh")}
-            value={formData.upiId}
-            onChange={handleChange}
-            required
-          />
+        <Input
+          label={t("support.form.goalLabel")}
+          name="goalAmount"
+          type="number"
+          min="1"
+          placeholder={t("support.form.goalPh")}
+          value={formData.goalAmount}
+          onChange={handleChange}
+          required
+        />
+
+        <div className="rounded-xl bg-accent/10 border border-accent/20 p-4 text-sm text-text-secondary flex items-start gap-3">
+          <ShieldCheck size={20} className="text-accent shrink-0 mt-0.5" />
+          <div>
+            <p className="font-semibold text-text-primary">Admin Approval & Verified Razorpay Collection</p>
+            <p className="text-xs mt-1">
+              Every funding request is reviewed by an administrator first. Once approved, all contributions are securely collected into the VISHWAS Razorpay account and verified against your goal.
+            </p>
+          </div>
         </div>
 
         <div className="pt-4 border-t border-border">

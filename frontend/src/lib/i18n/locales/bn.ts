@@ -1051,4 +1051,10 @@ export const bn: Record<TranslationKey, string> = {
   "admin.init.moderateFailed": "উদ্যোগ সংযম অবস্থা আপডেট করা যায়নি.",
   "admin.init.flagBtn": "পতাকা",
   "admin.init.moderateTitle": "পরিমিত \"{title}\"",
+  "support.tab.myDonations": "My Donations",
+  "support.feed.verifying": "Verifying payment...",
+  "support.feed.payRazorpay": "Pay {amount} via Razorpay",
+  "support.feed.goalReached": "Goal Reached",
+  "support.feed.collected": "Funds Collected",
+  "admin.tab.charity": "Charity Funds",
 };

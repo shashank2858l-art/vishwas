@@ -1051,4 +1051,10 @@ export const ta: Record<TranslationKey, string> = {
   "admin.init.moderateFailed": "முன்முயற்சி மதிப்பீட்டின் நிலையைப் புதுப்பிக்க முடியவில்லை.",
   "admin.init.flagBtn": "கொடி",
   "admin.init.moderateTitle": "மிதமான \"{title}\"",
+  "support.tab.myDonations": "My Donations",
+  "support.feed.verifying": "Verifying payment...",
+  "support.feed.payRazorpay": "Pay {amount} via Razorpay",
+  "support.feed.goalReached": "Goal Reached",
+  "support.feed.collected": "Funds Collected",
+  "admin.tab.charity": "Charity Funds",
 };

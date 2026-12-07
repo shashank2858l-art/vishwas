@@ -48,7 +48,7 @@ const FundraiserModel = {
 
   /**
    * List fundraisers with filters and pagination.
-   * @param {Object} filters - { status, category }
+   * @param {Object} filters - { status, statuses, category, creator_id }
    * @param {number} page
    * @param {number} limit
    * @returns {Promise<{ data: Array, count: number }>}
@@ -58,11 +58,18 @@ const FundraiserModel = {
       .from(TABLE)
       .select('*', { count: 'exact' });
 
-    if (filters.status) {
+    if (Array.isArray(filters.statuses) && filters.statuses.length > 0) {
+      query = query.in('status', filters.statuses);
+    } else if (filters.status) {
       query = query.eq('status', filters.status);
     }
+
     if (filters.category) {
       query = query.eq('category', filters.category);
+    }
+
+    if (filters.creator_id) {
+      query = query.eq('creator_id', filters.creator_id);
     }
 
     const from = (page - 1) * limit;
@@ -103,19 +110,21 @@ const FundraiserModel = {
   },
 
   /**
-   * Get total donated amount across all fundraisers.
+   * Get total donated amount across all approved/completed fundraisers.
    * @returns {Promise<number>}
    */
   async getTotalRaised() {
     const { data, error } = await supabaseAdmin
       .from(TABLE)
-      .select('raised_amount');
+      .select('raised_amount, status');
 
     if (error) {
       throw AppError.internal(`Database error: ${error.message}`);
     }
 
-    return (data || []).reduce((sum, f) => sum + (f.raised_amount || 0), 0);
+    return (data || [])
+      .filter((f) => !['pending_approval', 'rejected'].includes(f.status))
+      .reduce((sum, f) => sum + (f.raised_amount || 0), 0);
   },
 };
 

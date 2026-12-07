@@ -10,7 +10,7 @@ const TABLE = 'donations';
 const DonationModel = {
   /**
    * Create a donation record.
-   * @param {Object} data - { fundraiser_id, donor_id, donor_name, amount }
+   * @param {Object} data
    * @returns {Promise<Object>}
    */
   async create(data) {
@@ -21,10 +21,34 @@ const DonationModel = {
       .single();
 
     if (error) {
-      throw AppError.internal(`Database error: ${error.message}`);
+      const err = AppError.internal(`Database error: ${error.message}`);
+      if (error.code === '23505') {
+        err.code = '23505';
+      }
+      throw err;
     }
 
     return donation;
+  },
+
+  /**
+   * Find a donation by Razorpay payment ID for duplicate/idempotency prevention.
+   * @param {string} paymentId
+   * @returns {Promise<Object|null>}
+   */
+  async findByRazorpayPaymentId(paymentId) {
+    if (!paymentId) return null;
+    const { data, error } = await supabaseAdmin
+      .from(TABLE)
+      .select('*')
+      .eq('razorpay_payment_id', paymentId)
+      .single();
+
+    if (error && error.code !== 'PGRST116') {
+      throw AppError.internal(`Database error: ${error.message}`);
+    }
+
+    return data || null;
   },
 
   /**
@@ -38,6 +62,46 @@ const DonationModel = {
       .select('*')
       .eq('fundraiser_id', fundraiserId)
       .order('created_at', { ascending: false });
+
+    if (error) {
+      throw AppError.internal(`Database error: ${error.message}`);
+    }
+
+    return data || [];
+  },
+
+  /**
+   * Get verified donations made by a specific user.
+   * @param {string} donorId - UUID
+   * @returns {Promise<Array>}
+   */
+  async findByDonorId(donorId) {
+    const { data, error } = await supabaseAdmin
+      .from(TABLE)
+      .select('*, fundraiser:fundraisers(id, title, category, status, goal_amount, raised_amount)')
+      .eq('donor_id', donorId)
+      .eq('payment_status', 'verified')
+      .order('created_at', { ascending: false });
+
+    if (error) {
+      throw AppError.internal(`Database error: ${error.message}`);
+    }
+
+    return data || [];
+  },
+
+  /**
+   * List all verified Razorpay donations for admin ledger.
+   * @param {number} limit
+   * @returns {Promise<Array>}
+   */
+  async listAllVerified(limit = 100) {
+    const { data, error } = await supabaseAdmin
+      .from(TABLE)
+      .select('*, fundraiser:fundraisers(id, title, category, status, goal_amount, raised_amount)')
+      .eq('payment_status', 'verified')
+      .order('created_at', { ascending: false })
+      .limit(limit);
 
     if (error) {
       throw AppError.internal(`Database error: ${error.message}`);

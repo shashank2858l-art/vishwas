@@ -125,6 +125,21 @@ const AUDIT_ACTIONS = {
   INITIATIVE_MODERATED: 'initiative_moderated',
   INITIATIVE_COMPLETED: 'initiative_completed',
   INITIATIVE_REPORTED: 'initiative_reported',
+  FUNDRAISER_CREATED: 'fundraiser_created',
+  FUNDRAISER_REVIEWED: 'fundraiser_reviewed',
+  FUNDRAISER_COLLECTED: 'fundraiser_collected',
+  DONATION_VERIFIED: 'donation_verified',
+};
+
+/** Fundraiser / Charity campaign statuses */
+const FUNDRAISER_STATUS = {
+  PENDING_APPROVAL: 'pending_approval',
+  ACTIVE: 'active',
+  GOAL_REACHED: 'goal_reached',
+  COLLECTED: 'collected',
+  COMPLETED: 'completed',
+  REJECTED: 'rejected',
+  CLOSED: 'closed',
 };
 
 /** Community initiatives & NGO verification enums */
@@ -215,5 +230,6 @@ module.exports = {
   INITIATIVE_STATUS,
   PARTICIPATION_TYPES,
   UNSAFE_INITIATIVE_PATTERNS,
+  FUNDRAISER_STATUS,
 };
 

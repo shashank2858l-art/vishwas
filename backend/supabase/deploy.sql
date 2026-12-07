@@ -107,10 +107,16 @@ CREATE TABLE IF NOT EXISTS public.fundraisers (
   creator_email TEXT,
   creator_phone TEXT,
   upi_id TEXT,
-  status TEXT NOT NULL DEFAULT 'active'
-    CHECK (status IN ('active', 'completed', 'closed')),
+  status TEXT NOT NULL DEFAULT 'pending_approval'
+    CHECK (status IN ('pending_approval', 'active', 'goal_reached', 'collected', 'completed', 'rejected', 'closed')),
   donor_count INTEGER NOT NULL DEFAULT 0,
   image_url TEXT,
+  approved_by UUID REFERENCES public.users(id) ON DELETE SET NULL,
+  approved_at TIMESTAMPTZ,
+  rejection_reason TEXT,
+  collected_by UUID REFERENCES public.users(id) ON DELETE SET NULL,
+  collected_at TIMESTAMPTZ,
+  collection_note TEXT,
   created_at TIMESTAMPTZ DEFAULT NOW(),
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
@@ -121,7 +127,15 @@ CREATE TABLE IF NOT EXISTS public.donations (
   fundraiser_id UUID NOT NULL REFERENCES public.fundraisers(id) ON DELETE CASCADE,
   donor_id UUID REFERENCES public.users(id) ON DELETE SET NULL,
   donor_name TEXT NOT NULL DEFAULT 'Anonymous',
+  donor_email TEXT,
   amount INTEGER NOT NULL,
+  currency TEXT NOT NULL DEFAULT 'INR',
+  razorpay_order_id TEXT,
+  razorpay_payment_id TEXT UNIQUE,
+  razorpay_signature TEXT,
+  payment_status TEXT NOT NULL DEFAULT 'created'
+    CHECK (payment_status IN ('created', 'verified', 'test_verified', 'failed')),
+  verified_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
@@ -269,6 +283,7 @@ CREATE INDEX IF NOT EXISTS idx_fundraisers_created_at ON public.fundraisers(crea
 
 -- Donations
 CREATE INDEX IF NOT EXISTS idx_donations_fundraiser ON public.donations(fundraiser_id);
+CREATE INDEX IF NOT EXISTS idx_donations_donor_id ON public.donations(donor_id);
 
 -- NGO Organizations & Community Initiatives
 CREATE INDEX IF NOT EXISTS idx_ngo_orgs_user_id ON public.ngo_organizations(user_id);
@@ -369,3 +384,34 @@ DROP POLICY IF EXISTS "Public read access" ON storage.objects;
 DROP POLICY IF EXISTS "Users can delete own files" ON storage.objects;
 
 COMMIT;
+
+-- Update the campaign in the same transaction as a verified live donation.
+CREATE OR REPLACE FUNCTION public.apply_verified_charity_donation()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+BEGIN
+  UPDATE public.fundraisers
+  SET raised_amount = raised_amount + NEW.amount,
+      donor_count = donor_count + 1,
+      status = CASE
+        WHEN status = 'active' AND goal_amount > 0 AND raised_amount + NEW.amount >= goal_amount
+          THEN 'goal_reached'
+        ELSE status
+      END
+  WHERE id = NEW.fundraiser_id;
+  RETURN NEW;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.apply_verified_charity_donation() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.apply_verified_charity_donation() TO service_role;
+
+DROP TRIGGER IF EXISTS apply_verified_charity_donation ON public.donations;
+CREATE TRIGGER apply_verified_charity_donation
+AFTER INSERT ON public.donations
+FOR EACH ROW
+WHEN (NEW.payment_status = 'verified' AND NEW.razorpay_payment_id IS NOT NULL)
+EXECUTE FUNCTION public.apply_verified_charity_donation();

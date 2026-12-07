@@ -8,6 +8,7 @@ const { authenticate, authorize } = require('../middleware/auth');
 const validate = require('../middleware/validate');
 const { assignRules, resolveRules } = require('../validators/admin.validator');
 const { reviewNgoRules, moderateInitiativeRules } = require('../validators/initiative.validator');
+const { reviewFundraiserRules, collectFundraiserRules } = require('../validators/fundraiser.validator');
 const { faceLimiter } = require('../middleware/rateLimiter');
 
 const router = Router();
@@ -39,5 +40,11 @@ router.get('/ngos', AdminController.listNgos);
 router.post('/ngos/:id/review', validate(reviewNgoRules), AdminController.reviewNgo);
 router.get('/initiatives', AdminController.listInitiatives);
 router.post('/initiatives/:id/moderate', validate(moderateInitiativeRules), AdminController.moderateInitiative);
+
+// Charity Funds & Verified Razorpay Donations
+router.get('/fundraisers', AdminController.listFundraisers);
+router.post('/fundraisers/:id/review', validate(reviewFundraiserRules), AdminController.reviewFundraiser);
+router.post('/fundraisers/:id/collect', validate(collectFundraiserRules), AdminController.markFundraiserCollected);
+router.get('/donations', AdminController.listDonations);
 
 module.exports = router;

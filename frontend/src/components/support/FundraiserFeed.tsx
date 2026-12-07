@@ -2,7 +2,17 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Heart, Share2, Activity, Loader2, Check, Building2, PlusCircle } from "lucide-react";
+import {
+  Heart,
+  Share2,
+  Activity,
+  Loader2,
+  Check,
+  Building2,
+  PlusCircle,
+  ShieldCheck,
+  CheckCircle2,
+} from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
@@ -10,6 +20,7 @@ import { Input } from "@/components/ui/Input";
 import api from "@/services/api";
 import type { ApiResponse } from "@/services/api";
 import { useI18n } from "@/lib/i18n/I18nContext";
+import { useAuth } from "@/lib/auth/AuthContext";
 
 interface ApiFundraiser {
   id: string;
@@ -20,16 +31,81 @@ interface ApiFundraiser {
   raised_amount: number;
   creator_name: string;
   creator_email: string | null;
-  upi_id: string | null;
   status: string;
   donor_count: number;
   image_url?: string;
   created_at: string;
 }
 
+interface RazorpayOrderResponse {
+  order_id: string;
+  amount: number;
+  amount_rupees: number;
+  currency: string;
+  key_id: string;
+  fundraiser: {
+    id: string;
+    title: string;
+  };
+}
+
+interface RazorpayVerifyResponse {
+  donation: {
+    id: string;
+    amount: number;
+    razorpay_payment_id: string;
+    payment_status: string;
+  };
+  duplicate: boolean;
+  new_total: number;
+}
+
+interface RazorpayCheckoutResponse {
+  razorpay_order_id: string;
+  razorpay_payment_id: string;
+  razorpay_signature: string;
+}
+
+interface RazorpayInstance {
+  open: () => void;
+  on: (event: string, handler: (resp: { error?: { description?: string } }) => void) => void;
+}
+
+declare global {
+  interface Window {
+    Razorpay?: new (options: Record<string, unknown>) => RazorpayInstance;
+  }
+}
+
+let razorpayScriptPromise: Promise<void> | null = null;
+
+function loadRazorpayCheckoutScript(): Promise<void> {
+  if (typeof window === "undefined") {
+    return Promise.reject(new Error("Razorpay Checkout requires a browser environment"));
+  }
+  if (window.Razorpay) {
+    return Promise.resolve();
+  }
+  if (!razorpayScriptPromise) {
+    razorpayScriptPromise = new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = "https://checkout.razorpay.com/v1/checkout.js";
+      script.async = true;
+      script.onload = () => resolve();
+      script.onerror = () => {
+        razorpayScriptPromise = null;
+        reject(new Error("Failed to load Razorpay Checkout. Check your internet connection."));
+      };
+      document.body.appendChild(script);
+    });
+  }
+  return razorpayScriptPromise;
+}
+
 interface FundraiserFeedProps {
   categoryFilter?: string;
   onCreateClick?: () => void;
+  onDonationSuccess?: () => void;
   emptyTitle?: string;
   emptyDescription?: string;
 }
@@ -37,18 +113,20 @@ interface FundraiserFeedProps {
 export function FundraiserFeed({
   categoryFilter,
   onCreateClick,
+  onDonationSuccess,
   emptyTitle,
   emptyDescription,
 }: FundraiserFeedProps) {
   const { t, formatCurrency } = useI18n();
+  const { user } = useAuth();
   const [fundraisers, setFundraisers] = useState<ApiFundraiser[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [selectedCampaign, setSelectedCampaign] = useState<ApiFundraiser | null>(null);
-  const [donationAmount, setDonationAmount] = useState("");
+  const [donationAmount, setDonationAmount] = useState("100");
   const [donorName, setDonorName] = useState("");
-  const [showQR, setShowQR] = useState(false);
   const [donating, setDonating] = useState(false);
+  const [verifying, setVerifying] = useState(false);
   const [donateError, setDonateError] = useState("");
   const [notice, setNotice] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -75,37 +153,95 @@ export function FundraiserFeed({
     return () => clearTimeout(timer);
   }, [fetchFundraisers]);
 
-  const handleDonate = () => {
-    const amount = parseInt(donationAmount, 10);
-    if (amount > 0 && selectedCampaign) {
-      setDonateError("");
-      setShowQR(true);
-    }
-  };
-
-  const confirmDonation = async () => {
+  const handleRazorpayPay = async () => {
     if (!selectedCampaign) return;
-    const amount = parseInt(donationAmount, 10) || 0;
-    if (amount <= 0) return;
+    const amount = parseInt(donationAmount, 10);
+    if (!Number.isInteger(amount) || amount < 1) {
+      setDonateError("Please enter a whole rupee amount of ₹1 or more.");
+      return;
+    }
 
     setDonating(true);
     setDonateError("");
+
     try {
-      await api.post(`/fundraisers/${selectedCampaign.id}/donate`, {
+      await loadRazorpayCheckoutScript();
+      const orderRes = (await api.post(`/fundraisers/${selectedCampaign.id}/razorpay/order`, {
         amount,
-        donor_name: donorName.trim() || "Anonymous Donor",
+        donor_name: donorName.trim() || user?.name || "Anonymous Donor",
+      })) as ApiResponse<RazorpayOrderResponse>;
+
+      const order = orderRes.data;
+      if (!order?.order_id || !order?.key_id || !window.Razorpay) {
+        throw new Error("Razorpay payment gateway is not configured on the server yet.");
+      }
+
+      if (order.key_id.startsWith("rzp_test_") && process.env.NEXT_PUBLIC_RAZORPAY_MODE !== "test") {
+        throw new Error("Test checkout is unavailable on this deployment.");
+      }
+
+      const campaignSnapshot = selectedCampaign;
+      const resolvedDonorName = donorName.trim() || user?.name || "Anonymous Donor";
+
+      const rzp = new window.Razorpay({
+        key: order.key_id,
+        amount: order.amount,
+        currency: order.currency || "INR",
+        name: "VISHWAS Charity Trust",
+        description: campaignSnapshot.title,
+        order_id: order.order_id,
+        prefill: {
+          name: resolvedDonorName,
+          email: user?.email || undefined,
+        },
+        theme: {
+          color: "#0ea5e9",
+        },
+        modal: {
+          ondismiss: () => {
+            setDonating(false);
+          },
+        },
+        handler: async (response: RazorpayCheckoutResponse) => {
+          setVerifying(true);
+          setDonateError("");
+          try {
+            const verifyRes = (await api.post(`/fundraisers/${campaignSnapshot.id}/razorpay/verify`, {
+              razorpay_order_id: response.razorpay_order_id,
+              razorpay_payment_id: response.razorpay_payment_id,
+              razorpay_signature: response.razorpay_signature,
+              donor_name: resolvedDonorName,
+            })) as ApiResponse<RazorpayVerifyResponse>;
+
+            await fetchFundraisers();
+            onDonationSuccess?.();
+
+            const verifiedAmt = verifyRes.data?.donation?.amount ?? amount;
+            const payId = verifyRes.data?.donation?.razorpay_payment_id ?? response.razorpay_payment_id;
+            setSelectedCampaign(null);
+            setDonationAmount("100");
+            setNotice(
+              order.key_id.startsWith("rzp_test_")
+                ? `Test payment verified (${formatCurrency(verifiedAmt)} • Payment ID: ${payId}). No money was collected.`
+                : `${t("support.feed.donationRecorded")} (${formatCurrency(verifiedAmt)} • Payment ID: ${payId})`
+            );
+          } catch (err) {
+            setDonateError(err instanceof Error ? err.message : t("support.feed.donateError"));
+          } finally {
+            setVerifying(false);
+            setDonating(false);
+          }
+        },
       });
 
-      await fetchFundraisers();
+      rzp.on("payment.failed", (resp) => {
+        setDonateError(resp?.error?.description || "Payment failed or was cancelled.");
+        setDonating(false);
+      });
 
-      setShowQR(false);
-      setSelectedCampaign(null);
-      setDonationAmount("");
-      setDonorName("");
-      setNotice(t("support.feed.donationRecorded"));
+      rzp.open();
     } catch (err) {
       setDonateError(err instanceof Error ? err.message : t("support.feed.donateError"));
-    } finally {
       setDonating(false);
     }
   };
@@ -127,12 +263,6 @@ export function FundraiserFeed({
     } catch {
       // User dismissed share sheet
     }
-  };
-
-  const getUpiUrl = () => {
-    if (!selectedCampaign || !selectedCampaign.upi_id) return "";
-    const amount = parseInt(donationAmount, 10) || 0;
-    return `upi://pay?pa=${selectedCampaign.upi_id}&pn=${encodeURIComponent(selectedCampaign.creator_name)}&am=${amount}&cu=INR`;
   };
 
   if (loading) {
@@ -183,14 +313,20 @@ export function FundraiserFeed({
   return (
     <div className="space-y-6 max-w-4xl mx-auto">
       {notice && (
-        <div role="status" className="p-3.5 rounded-xl bg-success/10 border border-success/30 text-success text-sm flex items-center justify-between">
-          <span>{notice}</span>
-          <button type="button" onClick={() => setNotice("")} className="text-xs underline">{t("common.dismiss")}</button>
+        <div role="status" className="p-3.5 rounded-xl bg-success/10 border border-success/30 text-success text-sm flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 size={18} className="shrink-0" />
+            <span>{notice}</span>
+          </div>
+          <button type="button" onClick={() => setNotice("")} className="text-xs underline shrink-0">{t("common.dismiss")}</button>
         </div>
       )}
 
       {fundraisers.map((campaign, idx) => {
         const progress = campaign.goal_amount > 0 ? Math.min(100, Math.round((campaign.raised_amount / campaign.goal_amount) * 100)) : 0;
+        const isGoalReached = campaign.status === "goal_reached" || campaign.status === "completed";
+        const isCollected = campaign.status === "collected";
+        const isAcceptingDonations = campaign.status === "active";
 
         return (
           <motion.div
@@ -221,11 +357,19 @@ export function FundraiserFeed({
                   <h3 className="text-lg font-bold text-text-primary line-clamp-2">
                     {campaign.title}
                   </h3>
-                  {campaign.category === "ngo" && (
-                    <Badge variant="outline" className="shrink-0 border-accent text-accent">
-                      <Building2 size={12} className="mr-1" /> {t("support.feed.ngoFund")}
-                    </Badge>
-                  )}
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {campaign.category === "ngo" && (
+                      <Badge variant="outline" className="border-accent text-accent">
+                        <Building2 size={12} className="mr-1" /> {t("support.feed.ngoFund")}
+                      </Badge>
+                    )}
+                    {isCollected && (
+                      <Badge variant="success">{t("support.feed.collected")}</Badge>
+                    )}
+                    {isGoalReached && (
+                      <Badge variant="warning">{t("support.feed.goalReached")}</Badge>
+                    )}
+                  </div>
                 </div>
 
                 <p className="text-sm text-text-secondary line-clamp-3 mb-4 flex-1">
@@ -267,10 +411,21 @@ export function FundraiserFeed({
                       <Button
                         variant="primary"
                         size="sm"
+                        disabled={!isAcceptingDonations}
                         icon={<Heart size={16} />}
-                        onClick={() => { setDonateError(""); setSelectedCampaign(campaign); }}
+                        onClick={() => {
+                          setDonateError("");
+                          if (!donorName && user?.name) {
+                            setDonorName(user.name);
+                          }
+                          setSelectedCampaign(campaign);
+                        }}
                       >
-                        {t("support.feed.donate")}
+                        {isAcceptingDonations
+                          ? t("support.feed.donate")
+                          : isCollected
+                          ? t("support.feed.collected")
+                          : t("support.feed.goalReached")}
                       </Button>
                     </div>
                   </div>
@@ -289,7 +444,7 @@ export function FundraiserFeed({
             exit={{ opacity: 0 }}
             className="fixed inset-0 bg-black/40 backdrop-blur-sm z-50 flex items-center justify-center p-4"
             onClick={() => {
-              if (!showQR) setSelectedCampaign(null);
+              if (!donating && !verifying) setSelectedCampaign(null);
             }}
           >
             <motion.div
@@ -308,86 +463,83 @@ export function FundraiserFeed({
                 </p>
               </div>
 
-              <div className="p-6">
+              <div className="p-6 space-y-5">
                 {donateError && (
-                  <p role="alert" className="mb-4 p-3 rounded-xl bg-danger/10 border border-danger/20 text-sm text-danger">
+                  <p role="alert" className="p-3 rounded-xl bg-danger/10 border border-danger/20 text-sm text-danger">
                     {donateError}
                   </p>
                 )}
 
-                {!showQR ? (
-                  <div className="space-y-5">
-                    <div>
-                      <label className="block text-sm font-medium text-text-primary mb-2">
-                        {t("support.feed.selectAmount")}
-                      </label>
-                      <div className="grid grid-cols-3 gap-3 mb-4">
-                        {[500, 1000, 5000].map((amt) => (
-                          <button
-                            type="button"
-                            key={amt}
-                            onClick={() => setDonationAmount(amt.toString())}
-                            className={`py-2 rounded-xl border text-sm font-medium transition-all ${
-                              donationAmount === amt.toString()
-                                ? "bg-accent/10 border-accent text-accent"
-                                : "bg-bg-surface border-border text-text-primary hover:border-accent/50"
-                            }`}
-                          >
-                            {formatCurrency(amt)}
-                          </button>
-                        ))}
-                      </div>
-                      <Input
-                        type="number"
-                        placeholder={t("support.feed.customAmountPh")}
-                        value={donationAmount}
-                        onChange={(e) => setDonationAmount(e.target.value)}
-                      />
-                    </div>
-
-                    <Input
-                      label={t("support.feed.yourNameLabel")}
-                      placeholder={t("support.feed.anonDonor")}
-                      value={donorName}
-                      onChange={(e) => setDonorName(e.target.value)}
-                    />
-
-                    <Button
-                      className="w-full"
-                      size="lg"
-                      disabled={!donationAmount || parseInt(donationAmount, 10) <= 0}
-                      onClick={handleDonate}
-                    >
-                      {t("support.feed.proceedPay", {
-                        amount: donationAmount ? formatCurrency(parseInt(donationAmount, 10) || 0) : "",
-                      }).trim()}
-                    </Button>
+                <div>
+                  <label className="block text-sm font-medium text-text-primary mb-2">
+                    {t("support.feed.selectAmount")}
+                  </label>
+                  <div className="grid grid-cols-4 gap-2 mb-4">
+                    {[1, 100, 500, 1000].map((amt) => (
+                      <button
+                        type="button"
+                        key={amt}
+                        onClick={() => setDonationAmount(amt.toString())}
+                        className={`py-2 rounded-xl border text-sm font-medium transition-all ${
+                          donationAmount === amt.toString()
+                            ? "bg-accent/10 border-accent text-accent"
+                            : "bg-bg-surface border-border text-text-primary hover:border-accent/50"
+                        }`}
+                      >
+                        {formatCurrency(amt)}
+                      </button>
+                    ))}
                   </div>
-                ) : (
-                  <div className="flex flex-col items-center">
-                    {selectedCampaign.upi_id ? (
-                      <div className="p-3 bg-bg-surface rounded-xl border border-border mb-4">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={`https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${encodeURIComponent(getUpiUrl())}`}
-                          alt="UPI QR Code"
-                          className="w-48 h-48"
-                        />
-                      </div>
-                    ) : (
-                      <p className="text-sm text-text-muted mb-4">{t("support.feed.noUpi")}</p>
-                    )}
-                    <p className="font-bold text-text-primary">{formatCurrency(parseInt(donationAmount, 10) || 0)}</p>
-                    <p className="text-sm text-text-secondary mb-4">{t("support.feed.payingTo", { name: selectedCampaign.creator_name })}</p>
+                  <Input
+                    type="number"
+                    min="1"
+                    step="1"
+                    placeholder={t("support.feed.customAmountPh")}
+                    value={donationAmount}
+                    onChange={(e) => setDonationAmount(e.target.value)}
+                  />
+                </div>
 
-                    <div className="flex gap-3 w-full">
-                      <Button variant="outline" className="flex-1" onClick={() => setShowQR(false)}>{t("common.back")}</Button>
-                      <Button variant="primary" className="flex-1 bg-emerald-600 hover:bg-emerald-700" onClick={confirmDonation} disabled={donating}>
-                        {donating ? t("support.feed.recording") : t("support.feed.iHavePaid")}
-                      </Button>
-                    </div>
-                  </div>
-                )}
+                <Input
+                  label={t("support.feed.yourNameLabel")}
+                  placeholder={t("support.feed.anonDonor")}
+                  value={donorName}
+                  onChange={(e) => setDonorName(e.target.value)}
+                />
+
+                <div className="rounded-xl bg-bg-surface border border-border px-3.5 py-2.5 text-xs text-text-secondary flex items-center gap-2">
+                  <ShieldCheck size={16} className="text-success shrink-0" />
+                  <span>
+                    {process.env.NEXT_PUBLIC_RAZORPAY_MODE === "test"
+                      ? "Razorpay test mode. Test payments do not count toward fundraiser totals."
+                      : "Payments of ₹1 or more are verified through Razorpay."}
+                    {!user && " Sign in to track your contributions in My Donations."}
+                  </span>
+                </div>
+
+                <div className="flex gap-3">
+                  <Button
+                    variant="outline"
+                    className="flex-1"
+                    disabled={donating || verifying}
+                    onClick={() => setSelectedCampaign(null)}
+                  >
+                    {t("common.cancel")}
+                  </Button>
+                  <Button
+                    className="flex-[2]"
+                    size="lg"
+                    loading={donating || verifying}
+                    disabled={!donationAmount || parseInt(donationAmount, 10) < 1 || donating || verifying}
+                    onClick={() => { void handleRazorpayPay(); }}
+                  >
+                    {verifying
+                      ? t("support.feed.verifying")
+                      : t("support.feed.payRazorpay", {
+                          amount: donationAmount ? formatCurrency(parseInt(donationAmount, 10) || 0) : "",
+                        }).trim()}
+                  </Button>
+                </div>
               </div>
             </motion.div>
           </motion.div>

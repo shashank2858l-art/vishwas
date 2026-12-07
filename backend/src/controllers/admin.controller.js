@@ -5,6 +5,7 @@
 const AdminService = require('../services/admin.service');
 const NgoService = require('../services/ngo.service');
 const InitiativeService = require('../services/initiative.service');
+const FundraiserService = require('../services/fundraiser.service');
 const FaceService = require('../services/face.service');
 const AppError = require('../utils/AppError');
 const { sendSuccess } = require('../utils/response');
@@ -181,6 +182,56 @@ const AdminController = {
         req.user.id
       );
       return sendSuccess(res, item, `Initiative ${decision}`);
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  async listFundraisers(req, res, next) {
+    try {
+      const filters = {};
+      if (req.query.status) filters.status = req.query.status;
+      const result = await FundraiserService.adminList(filters);
+      return sendSuccess(res, result.data || [], 'Charity fundraisers retrieved');
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  async listDonations(req, res, next) {
+    try {
+      const limit = parseInt(req.query.limit, 10) || 100;
+      const donations = await FundraiserService.adminListDonations(limit);
+      return sendSuccess(res, donations, 'Verified donations retrieved');
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  async reviewFundraiser(req, res, next) {
+    try {
+      const { decision, rejection_reason } = req.body;
+      const fundraiser = await FundraiserService.adminReview(
+        req.params.id,
+        decision,
+        rejection_reason,
+        req.user.id
+      );
+      return sendSuccess(res, fundraiser, `Fundraiser ${decision}`);
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  async markFundraiserCollected(req, res, next) {
+    try {
+      const { collection_note } = req.body || {};
+      const fundraiser = await FundraiserService.adminMarkCollected(
+        req.params.id,
+        collection_note,
+        req.user.id
+      );
+      return sendSuccess(res, fundraiser, 'Fundraiser marked as collected');
     } catch (err) {
       next(err);
     }

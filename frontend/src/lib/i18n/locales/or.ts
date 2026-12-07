@@ -1051,4 +1051,10 @@ export const or: Record<TranslationKey, string> = {
   "admin.init.moderateFailed": "ପଦକ୍ଷେପ ମଧ୍ୟମ ସ୍ଥିତିକୁ ଅଦ୍ୟତନ କରିପାରିଲା ନାହିଁ |",
   "admin.init.flagBtn": "ପତାକା",
   "admin.init.moderateTitle": "ମଧ୍ୟମ \"{title}\"",
+  "support.tab.myDonations": "My Donations",
+  "support.feed.verifying": "Verifying payment...",
+  "support.feed.payRazorpay": "Pay {amount} via Razorpay",
+  "support.feed.goalReached": "Goal Reached",
+  "support.feed.collected": "Funds Collected",
+  "admin.tab.charity": "Charity Funds",
 };

@@ -1051,4 +1051,10 @@ export const ml: Record<TranslationKey, string> = {
   "admin.init.moderateFailed": "മുൻകൈ മോഡറേഷൻ നില അപ്‌ഡേറ്റ് ചെയ്യാനായില്ല.",
   "admin.init.flagBtn": "പതാക",
   "admin.init.moderateTitle": "മോഡറേറ്റ് \"{title}\"",
+  "support.tab.myDonations": "My Donations",
+  "support.feed.verifying": "Verifying payment...",
+  "support.feed.payRazorpay": "Pay {amount} via Razorpay",
+  "support.feed.goalReached": "Goal Reached",
+  "support.feed.collected": "Funds Collected",
+  "admin.tab.charity": "Charity Funds",
 };

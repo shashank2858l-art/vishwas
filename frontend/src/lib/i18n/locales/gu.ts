@@ -1051,4 +1051,10 @@ export const gu: Record<TranslationKey, string> = {
   "admin.init.moderateFailed": "પહેલ મધ્યસ્થતા સ્થિતિ અપડેટ કરી શકાઈ નથી.",
   "admin.init.flagBtn": "ધ્વજ",
   "admin.init.moderateTitle": "મધ્યમ \"{title}\"",
+  "support.tab.myDonations": "My Donations",
+  "support.feed.verifying": "Verifying payment...",
+  "support.feed.payRazorpay": "Pay {amount} via Razorpay",
+  "support.feed.goalReached": "Goal Reached",
+  "support.feed.collected": "Funds Collected",
+  "admin.tab.charity": "Charity Funds",
 };
