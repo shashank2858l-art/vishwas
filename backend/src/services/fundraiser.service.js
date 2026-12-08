@@ -100,7 +100,18 @@ const FundraiserService = {
         FUNDRAISER_STATUS.COLLECTED,
       ];
     }
-    return FundraiserModel.list(queryFilters, page, limit);
+    const result = await FundraiserModel.list(queryFilters, page, limit);
+    if (!env.razorpayKeyId.startsWith('rzp_test_') || !result.data.length) return result;
+
+    const totals = await DonationModel.getTestTotals(result.data.map(campaign => campaign.id));
+    return {
+      ...result,
+      data: result.data.map(campaign => ({
+        ...campaign,
+        demo_raised_amount: totals.get(campaign.id)?.amount ?? 0,
+        demo_donor_count: totals.get(campaign.id)?.count ?? 0,
+      })),
+    };
   },
 
   /**

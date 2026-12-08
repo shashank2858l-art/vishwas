@@ -33,6 +33,8 @@ interface ApiFundraiser {
   creator_email: string | null;
   status: string;
   donor_count: number;
+  demo_raised_amount?: number;
+  demo_donor_count?: number;
   image_url?: string;
   created_at: string;
 }
@@ -223,6 +225,7 @@ export function FundraiserFeed({
       setNotice("");
       finishCheckout(token);
       pendingTestRequest.current = null;
+      await fetchFundraisers();
       onDonationSuccess?.();
     } catch (err) {
       const message = err instanceof Error ? err.message : "Could not complete the test payment. Try again.";
@@ -476,7 +479,9 @@ export function FundraiserFeed({
       )}
 
       {fundraisers.map((campaign, idx) => {
-        const progress = campaign.goal_amount > 0 ? Math.min(100, Math.round((campaign.raised_amount / campaign.goal_amount) * 100)) : 0;
+        const showDemo = testCheckoutEnabled && campaign.demo_raised_amount !== undefined;
+        const raised = showDemo ? campaign.demo_raised_amount ?? 0 : campaign.raised_amount;
+        const progress = campaign.goal_amount > 0 ? Math.min(100, (raised / campaign.goal_amount) * 100) : 0;
         const isGoalReached = campaign.status === "goal_reached" || campaign.status === "completed";
         const isCollected = campaign.status === "collected";
         const isAcceptingDonations = campaign.status === "active";
@@ -532,7 +537,9 @@ export function FundraiserFeed({
                 <div className="space-y-4 mt-auto">
                   <div>
                     <div className="flex justify-between text-sm font-medium mb-1.5">
-                      <span className="text-accent">{t("support.feed.raised", { amount: formatCurrency(campaign.raised_amount) })}</span>
+                      <span className="text-accent">
+                        {showDemo ? `${formatCurrency(raised)} demo raised` : t("support.feed.raised", { amount: formatCurrency(raised) })}
+                      </span>
                       <span className="text-text-muted">{t("support.feed.goal", { amount: formatCurrency(campaign.goal_amount) })}</span>
                     </div>
                     <div className="h-2 w-full bg-bg-surface rounded-full overflow-hidden">
@@ -541,7 +548,9 @@ export function FundraiserFeed({
                         style={{ width: `${progress}%` }}
                       />
                     </div>
-                    <p className="text-xs text-text-muted mt-1">{t("support.feed.donors", { count: campaign.donor_count })}</p>
+                    <p className="text-xs text-text-muted mt-1">
+                      {showDemo ? `${campaign.demo_donor_count ?? 0} test payments` : t("support.feed.donors", { count: campaign.donor_count })}
+                    </p>
                   </div>
 
                   <div className="flex items-center justify-between pt-2 border-t border-border">
@@ -664,7 +673,7 @@ export function FundraiserFeed({
                   <ShieldCheck size={16} className="text-success shrink-0" />
                   <span>
                     {testCheckoutEnabled
-                      ? "Razorpay test mode. Test payments do not count toward fundraiser totals."
+                      ? "Razorpay test mode. Test payments count only toward demo progress."
                       : "Payments of ₹1 or more are verified through Razorpay."}
                     {!user && " Sign in to track your contributions in My Donations."}
                   </span>

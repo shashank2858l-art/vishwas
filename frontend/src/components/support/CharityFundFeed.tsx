@@ -13,11 +13,10 @@ export function CharityFundFeed({
   const { t } = useI18n();
   return (
     <FundraiserFeed
-      categoryFilter="community"
       onCreateClick={onCreateClick}
       onDonationSuccess={onDonationSuccess}
       emptyTitle={t("support.charity.emptyTitle")}
-      emptyDescription={t("support.charity.emptyDesc")}
+      emptyDescription={t("support.feed.emptyDesc")}
     />
   );
 }

@@ -75,6 +75,27 @@ const DonationModel = {
    * @param {string} donorId - UUID
    * @returns {Promise<Array>}
    */
+  async getTestTotals(fundraiserIds) {
+    const totals = new Map();
+    const pageSize = 500;
+    for (let offset = 0; ; offset += pageSize) {
+      const { data, error } = await supabaseAdmin.from(TABLE).select('fundraiser_id, amount')
+        .eq('payment_status', 'test_verified')
+        .in('fundraiser_id', fundraiserIds)
+        .order('id')
+        .range(offset, offset + pageSize - 1);
+      if (error) throw AppError.internal('Could not load test donation totals');
+
+      for (const row of data) {
+        const total = totals.get(row.fundraiser_id) || { amount: 0, count: 0 };
+        total.amount += Number(row.amount);
+        total.count += 1;
+        totals.set(row.fundraiser_id, total);
+      }
+      if (data.length < pageSize) return totals;
+    }
+  },
+
   async findById(id) {
     const { data, error } = await supabaseAdmin.from(TABLE).select('*').eq('id', id).maybeSingle();
     if (error) throw AppError.internal('Could not retrieve the donation receipt');

@@ -61,6 +61,7 @@ interface MyDonationsSummary {
 
 export function MyDonationsTab({ refreshKey = 0 }: { refreshKey?: number }) {
   const router = useRouter();
+  const testMode = process.env.NEXT_PUBLIC_RAZORPAY_MODE === "test";
   const { user } = useAuth();
   const { formatCurrency, formatDateTime } = useI18n();
 
@@ -102,6 +103,8 @@ export function MyDonationsTab({ refreshKey = 0 }: { refreshKey?: number }) {
     return () => clearTimeout(timer);
   }, [loadHistory, refreshKey]);
 
+  const testPayments = summary.donations.filter(donation => donation.payment_status === "test_verified");
+  const testTotal = testPayments.reduce((total, donation) => total + Number(donation.amount), 0);
   const copyPaymentId = async (paymentId: string) => {
     try {
       await navigator.clipboard.writeText(paymentId);
@@ -151,18 +154,18 @@ export function MyDonationsTab({ refreshKey = 0 }: { refreshKey?: number }) {
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <Card variant="solid" padding="md" className="border border-accent/20 bg-accent/5">
           <div className="flex items-center gap-2 text-xs font-semibold uppercase text-accent">
-            <Heart size={15} /> Total You Donated
+            <Heart size={15} /> {testMode ? "Total Test Payments" : "Total You Donated"}
           </div>
           <p className="text-2xl font-bold text-text-primary mt-1">
-            {formatCurrency(summary.total_donated)}
+            {formatCurrency(testMode ? testTotal : summary.total_donated)}
           </p>
         </Card>
         <Card variant="solid" padding="md">
           <div className="flex items-center gap-2 text-xs font-semibold uppercase text-success">
-            <ShieldCheck size={15} /> Verified Payments
+            <ShieldCheck size={15} /> {testMode ? "Completed Test Payments" : "Verified Payments"}
           </div>
           <p className="text-2xl font-bold text-text-primary mt-1">
-            {summary.total_count}
+            {testMode ? testPayments.length : summary.total_count}
           </p>
         </Card>
         <Card variant="solid" padding="md">

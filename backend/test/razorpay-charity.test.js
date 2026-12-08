@@ -396,3 +396,19 @@ test('manual test checkout stores an idempotent demo receipt and excludes it fro
   assert.equal(history.total_count, 0);
   assert.equal(history.donations.length, 1);
 });
+
+test('test receipts add demo campaign progress without changing real fundraiser fields', async (t) => {
+  const campaign = { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', raised_amount: 10, donor_count: 1 };
+  t.mock.method(FundraiserModel, 'list', async () => ({ data: [campaign], count: 1 }));
+  const originalKey = env.razorpayKeyId;
+  env.razorpayKeyId = 'rzp_test_unit_key';
+  t.after(() => { env.razorpayKeyId = originalKey; });
+  t.mock.method(DonationModel, 'getTestTotals', async ids => {
+    assert.deepEqual(ids, [campaign.id]);
+    return new Map([[campaign.id, { amount: 3, count: 2 }]]);
+  });
+  const { data } = await FundraiserService.list();
+  assert.deepEqual(data[0], { ...campaign, demo_raised_amount: 3, demo_donor_count: 2 });
+  env.razorpayKeyId = 'rzp_live_unit_key';
+  assert.deepEqual((await FundraiserService.list()).data, [campaign]);
+});

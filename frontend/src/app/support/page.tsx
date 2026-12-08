@@ -2,19 +2,18 @@
 
 import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Heart, Search, PlusCircle, ShieldCheck, Receipt } from "lucide-react";
+import { Heart, PlusCircle, ShieldCheck, Receipt } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
-import { FundraiserFeed } from "@/components/support/FundraiserFeed";
 import { CreateFundraiserForm } from "@/components/support/CreateFundraiserForm";
 import { CharityFundFeed } from "@/components/support/CharityFundFeed";
 import { MyDonationsTab } from "@/components/support/MyDonationsTab";
 import { useI18n } from "@/lib/i18n/I18nContext";
 
-type Tab = "explore" | "charity" | "my-donations" | "create";
+type Tab = "charity" | "my-donations" | "create";
 
 export default function SupportPage() {
   const { t } = useI18n();
-  const [activeTab, setActiveTab] = useState<Tab>("explore");
+  const [activeTab, setActiveTab] = useState<Tab>("charity");
   const [donationRefreshKey, setDonationRefreshKey] = useState(0);
 
   return (
@@ -39,16 +38,6 @@ export default function SupportPage() {
         {/* Tab Navigation */}
         <div className="flex justify-center mb-10">
           <div className="bg-bg-surface p-1.5 rounded-2xl inline-flex flex-wrap justify-center gap-1 shadow-sm border border-border">
-            <button
-              onClick={() => setActiveTab("explore")}
-              className={`flex items-center gap-2 px-5 py-2.5 rounded-xl font-medium transition-all ${activeTab === "explore"
-                  ? "bg-bg-elevated text-accent shadow-sm border border-border/50"
-                  : "text-text-secondary hover:text-text-primary hover:bg-bg-elevated"
-                }`}
-            >
-              <Search size={18} />
-              {t("support.tab.explore")}
-            </button>
             <button
               onClick={() => setActiveTab("charity")}
               className={`flex items-center gap-2 px-5 py-2.5 rounded-xl font-medium transition-all ${activeTab === "charity"
@@ -85,25 +74,6 @@ export default function SupportPage() {
         {/* Tab Content */}
         <div className="min-h-[500px]">
           <AnimatePresence mode="wait">
-            {activeTab === "explore" && (
-              <motion.div
-                key="explore"
-                initial={{ opacity: 0, x: -20 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: -20 }}
-                transition={{ duration: 0.2 }}
-              >
-                <div className="mb-6 max-w-4xl mx-auto flex items-center gap-2 text-sm text-text-secondary bg-success/10 text-success px-4 py-3 rounded-xl">
-                  <ShieldCheck size={18} className="shrink-0" />
-                  <p>{t("support.upiNotice")}</p>
-                </div>
-                <FundraiserFeed
-                  onCreateClick={() => setActiveTab("create")}
-                  onDonationSuccess={() => setDonationRefreshKey((k) => k + 1)}
-                />
-              </motion.div>
-            )}
-
             {activeTab === "charity" && (
               <motion.div
                 key="charity"
@@ -114,7 +84,9 @@ export default function SupportPage() {
               >
                 <div className="mb-6 max-w-4xl mx-auto flex items-center gap-2 text-sm text-text-secondary bg-accent/10 text-accent px-4 py-3 rounded-xl">
                   <ShieldCheck size={18} className="shrink-0" />
-                  <p>{t("support.charityNotice")}</p>
+                  <p>{process.env.NEXT_PUBLIC_RAZORPAY_MODE === "test"
+                    ? "Demo mode. Test payments update demo totals without transferring money."
+                    : t("support.upiNotice")}</p>
                 </div>
                 <CharityFundFeed
                   onCreateClick={() => setActiveTab("create")}
