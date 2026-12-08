@@ -10,6 +10,7 @@ const validate = require('../middleware/validate');
 const {
   createFundraiserRules,
   createOrderRules,
+  completeTestPaymentRules,
   verifyPaymentRules,
   recoverPaymentRules,
 } = require('../validators/fundraiser.validator');
@@ -47,6 +48,8 @@ router.post('/:id/razorpay/order', optionalAuthenticate, validate(createOrderRul
 router.post('/:id/razorpay/verify', optionalAuthenticate, validate(verifyPaymentRules), FundraiserController.verifyRazorpayPayment);
 
 router.post('/:id/razorpay/recover', optionalAuthenticate, validate(recoverPaymentRules), FundraiserController.recoverRazorpayPayment);
+
+router.post('/:id/razorpay/test-complete', optionalAuthenticate, validate(completeTestPaymentRules), FundraiserController.completeTestPayment);
 
 // Legacy unverified donation endpoint disabled (returns 410)
 router.post('/:id/donate', FundraiserController.donate);

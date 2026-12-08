@@ -100,6 +100,15 @@ const FundraiserController = {
     }
   },
 
+  async completeTestPayment(req, res, next) {
+    try {
+      const receipt = await FundraiserService.completeTestPayment(req.params.id, req.body, req.user || null);
+      return sendSuccess(res, receipt, 'Test payment completed');
+    } catch (err) {
+      next(err);
+    }
+  },
+
   async recoverRazorpayPayment(req, res, next) {
     try {
       const result = await FundraiserService.recoverRazorpayPayment(req.params.id, req.body.recovery_token, req.user || null);

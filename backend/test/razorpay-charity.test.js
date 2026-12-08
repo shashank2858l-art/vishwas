@@ -367,3 +367,32 @@ test('manual recovery records only captured payments for the original checkout',
   assert.equal(replay.duplicate, true);
   assert.equal(insert.mock.callCount(), 1);
 });
+
+test('manual test checkout stores an idempotent demo receipt and excludes it from live totals', async (t) => {
+  const campaign = { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', status: 'active' };
+  const input = { request_id: '77777777-7777-4777-8777-777777777777', amount: 1 };
+  t.mock.method(FundraiserModel, 'findById', async () => campaign);
+  let receipt = null;
+  t.mock.method(DonationModel, 'findById', async () => receipt);
+  const insert = t.mock.method(DonationModel, 'create', async (row) => {
+    receipt = { ...row, created_at: new Date().toISOString() };
+    return receipt;
+  });
+  await assert.rejects(async () => FundraiserService.completeTestPayment(campaign.id, input, donorUser), { statusCode: 403 });
+  const previousKey = env.razorpayKeyId;
+  env.razorpayKeyId = 'rzp_test_unit_key';
+  t.after(() => { env.razorpayKeyId = previousKey; });
+  const first = await FundraiserService.completeTestPayment(campaign.id, input, donorUser);
+  const retry = await FundraiserService.completeTestPayment(campaign.id, input, donorUser);
+  assert.deepEqual(first, retry);
+  assert.equal(insert.mock.callCount(), 1);
+  assert.equal(receipt.payment_status, 'test_verified');
+  assert.equal(receipt.razorpay_payment_id, undefined);
+  assert.equal(first.amount, 1);
+  await assert.rejects(FundraiserService.completeTestPayment(campaign.id, input, adminUser), { statusCode: 409 });
+  t.mock.method(DonationModel, 'findByDonorId', async () => [receipt]);
+  const history = await FundraiserService.listMyDonations(donorUser.id);
+  assert.equal(history.total_donated, 0);
+  assert.equal(history.total_count, 0);
+  assert.equal(history.donations.length, 1);
+});

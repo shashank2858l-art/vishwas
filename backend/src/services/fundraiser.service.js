@@ -117,14 +117,58 @@ const FundraiserService = {
    */
   async listMyDonations(userId) {
     if (!userId) throw AppError.unauthorized('Authentication required');
-    const donations = await DonationModel.findByDonorId(userId);
-    const verified = (donations || []).filter((d) => d.payment_status !== 'failed');
+    const includeTest = env.razorpayKeyId.startsWith('rzp_test_');
+    const donations = await DonationModel.findByDonorId(userId, includeTest);
+    const verified = (donations || []).filter(d => d.payment_status === 'verified');
     const totalDonated = verified.reduce((sum, d) => sum + (Number(d.amount) || 0), 0);
     return {
       total_donated: totalDonated,
       total_count: verified.length,
-      donations: verified,
+      donations: includeTest ? (donations || []) : verified,
     };
+  },
+
+  async completeTestPayment(fundraiserId, input, user = null) {
+    if (!RazorpayService.isConfigured() || !env.razorpayKeyId.startsWith('rzp_test_')) {
+      throw AppError.forbidden('Simulated checkout requires Razorpay test mode');
+    }
+
+    const amount = Number(input.amount);
+    const donorId = user?.id ?? null;
+    const receipt = (row) => {
+      if (row.fundraiser_id !== fundraiserId || row.donor_id !== donorId ||
+          row.payment_status !== 'test_verified' || row.razorpay_payment_id ||
+          Number(row.amount) !== amount) {
+        throw AppError.conflict('This checkout reference was already used');
+      }
+      return { id: row.id, amount: row.amount, currency: row.currency, completed_at: row.created_at };
+    };
+
+    const existing = await DonationModel.findById(input.request_id);
+    if (existing) return receipt(existing);
+    const fundraiser = await FundraiserModel.findById(fundraiserId);
+    if (!fundraiser) throw AppError.notFound('Fundraiser not found');
+    if (fundraiser.status !== FUNDRAISER_STATUS.ACTIVE) {
+      throw AppError.badRequest('This fundraiser is no longer accepting donations');
+    }
+
+    try {
+      const row = await DonationModel.create({
+        id: input.request_id,
+        fundraiser_id: fundraiserId,
+        donor_id: donorId,
+        donor_name: input.donor_name || user?.name || 'Anonymous',
+        amount,
+        currency: 'INR',
+        payment_status: 'test_verified',
+      });
+      return receipt(row);
+    } catch (err) {
+      if (err.code !== '23505') throw err;
+      const previous = await DonationModel.findById(input.request_id);
+      if (!previous) throw err;
+      return receipt(previous);
+    }
   },
 
   /**

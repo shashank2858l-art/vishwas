@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Heart,
@@ -48,6 +48,12 @@ interface RazorpayOrderResponse {
     id: string;
     title: string;
   };
+}
+
+interface TestPaymentReceipt {
+  id: string;
+  amount: number;
+  completed_at: string;
 }
 
 interface PendingCheckout {
@@ -160,6 +166,8 @@ export function FundraiserFeed({
     return () => clearTimeout(timer);
   }, []);
   const [notice, setNotice] = useState("");
+  const [testReceipt, setTestReceipt] = useState<(TestPaymentReceipt & { title: string }) | null>(null);
+  const pendingTestRequest = useRef<{ key: string; id: string } | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const fetchFundraisers = useCallback(async () => {
@@ -195,10 +203,34 @@ export function FundraiserFeed({
     setRecoveryError("");
   };
 
-  const completeTestPayment = (amount: number, token?: string) => {
+  const completeTestPayment = async (fundraiserId: string, title: string, amount: number, token?: string) => {
     if (!testCheckoutEnabled || donating || verifying || !Number.isSafeInteger(amount) || amount < 1 || amount > 10_000_000) return;
-    finishCheckout(token);
-    setNotice(`Test payment completed (${formatCurrency(amount)}). No money was transferred.`);
+    setVerifying(true);
+    setDonateError("");
+    setRecoveryError("");
+    const key = JSON.stringify([fundraiserId, amount, checkoutOwner]);
+    if (pendingTestRequest.current?.key !== key) {
+      pendingTestRequest.current = { key, id: crypto.randomUUID() };
+    }
+
+    try {
+      const response = (await api.post(`/fundraisers/${fundraiserId}/razorpay/test-complete`, {
+        request_id: pendingTestRequest.current.id,
+        amount,
+        donor_name: donorName.trim() || user?.name || "Anonymous",
+      })) as ApiResponse<TestPaymentReceipt>;
+      setTestReceipt({ ...response.data, title });
+      setNotice("");
+      finishCheckout(token);
+      pendingTestRequest.current = null;
+      onDonationSuccess?.();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Could not complete the test payment. Try again.";
+      if (selectedCampaign) setDonateError(message);
+      else setRecoveryError(message);
+    } finally {
+      setVerifying(false);
+    }
   };
 
   const completeDonation = async (result: RazorpayVerifyResponse, token?: string) => {
@@ -357,7 +389,8 @@ export function FundraiserFeed({
       </Button>
       {testCheckoutEnabled && !selectedCampaign && typeof savedTestAmount === "number" && (
         <Button variant="outline" size="sm" disabled={donating || verifying}
-          onClick={() => completeTestPayment(savedTestAmount, recoverableCheckout.token)}>
+          onClick={() => { void completeTestPayment(recoverableCheckout.fundraiserId,
+            recoverableCheckout.title, savedTestAmount, recoverableCheckout.token); }}>
           Complete test payment
         </Button>
       )}
@@ -374,7 +407,7 @@ export function FundraiserFeed({
     );
   }
 
-  if (loadError && !recoverableCheckout && !notice) {
+  if (loadError && !recoverableCheckout && !notice && !testReceipt) {
     return (
       <div className="text-center py-16 max-w-md mx-auto">
         <p className="text-sm text-danger mb-4">{loadError}</p>
@@ -385,7 +418,7 @@ export function FundraiserFeed({
     );
   }
 
-  if (fundraisers.length === 0 && !recoverableCheckout && !notice) {
+  if (fundraisers.length === 0 && !recoverableCheckout && !notice && !testReceipt) {
     return (
       <div className="text-center py-16 max-w-md mx-auto">
         <Heart className="mx-auto text-text-muted mb-4 opacity-50" size={48} />
@@ -413,6 +446,25 @@ export function FundraiserFeed({
   return (
     <div className="space-y-6 max-w-4xl mx-auto">
       {!selectedCampaign && recoveryPanel}
+      {testReceipt && (
+        <Card variant="outline" padding="lg" className="border-success/30">
+          <div role="status" className="space-y-3">
+            <h3 className="flex items-center gap-2 text-lg font-bold text-text-primary">
+              <CheckCircle2 className="text-success" size={22} /> Test payment successful
+            </h3>
+            <p className="text-sm text-text-secondary">{testReceipt.title}</p>
+            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
+              <dt>Amount</dt><dd className="font-semibold">{formatCurrency(testReceipt.amount)}</dd>
+              <dt>Test receipt</dt><dd className="break-all font-mono">{testReceipt.id}</dd>
+              <dt>Completed</dt><dd>{new Date(testReceipt.completed_at).toLocaleString()}</dd>
+            </dl>
+            <p className="text-sm text-text-secondary">Simulation only. No money was transferred.</p>
+          </div>
+          <Button variant="outline" size="sm" className="mt-4" onClick={() => setTestReceipt(null)}>
+            Done
+          </Button>
+        </Card>
+      )}
       {notice && (
         <div role="status" className="p-3.5 rounded-xl bg-success/10 border border-success/30 text-success text-sm flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -627,7 +679,8 @@ export function FundraiserFeed({
                         Number(donationAmount) < 1 || Number(donationAmount) > 10_000_000}
                       onClick={() => {
                         const checkout = recoverableCheckout?.fundraiserId === selectedCampaign.id ? recoverableCheckout : null;
-                        completeTestPayment(checkout?.testAmount ?? Number(donationAmount),
+                        void completeTestPayment(selectedCampaign.id, selectedCampaign.title,
+                          checkout?.testAmount ?? Number(donationAmount),
                           checkout?.testAmount === undefined ? undefined : checkout.token);
                       }}>
                       Complete test payment

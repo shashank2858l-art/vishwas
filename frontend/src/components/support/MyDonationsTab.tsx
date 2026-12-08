@@ -179,9 +179,9 @@ export function MyDonationsTab({ refreshKey = 0 }: { refreshKey?: number }) {
       <Card variant="outline" padding="none" className="overflow-hidden">
         <div className="px-5 py-4 border-b border-border bg-bg-surface flex items-center justify-between">
           <div>
-            <h3 className="font-bold text-text-primary">Verified Razorpay Donation History</h3>
+            <h3 className="font-bold text-text-primary">Donation History</h3>
             <p className="text-xs text-text-muted mt-0.5">
-              Every verified ₹1+ transaction appears once with its unique Razorpay Payment ID.
+              Verified contributions and test receipts appear here. Only verified live contributions count toward your total.
             </p>
           </div>
           <Button variant="ghost" size="sm" icon={<RefreshCw size={14} />} onClick={() => { void loadHistory(); }}>
@@ -191,7 +191,7 @@ export function MyDonationsTab({ refreshKey = 0 }: { refreshKey?: number }) {
 
         {summary.donations.length === 0 ? (
           <div className="p-10 text-center text-text-muted text-sm">
-            No verified donations recorded under your account yet.
+            No donations recorded under your account yet.
           </div>
         ) : (
           <div className="divide-y divide-border">
@@ -202,12 +202,16 @@ export function MyDonationsTab({ refreshKey = 0 }: { refreshKey?: number }) {
                     <span className="font-semibold text-text-primary truncate">
                       {d.fundraiser?.title || "Charity Campaign"}
                     </span>
-                    <Badge variant="success" size="sm">
-                      <CheckCircle2 size={11} className="mr-1" /> Verified
+                    <Badge variant={d.payment_status === "test_verified" ? "outline" : "success"} size="sm">
+                      <CheckCircle2 size={11} className="mr-1" />
+                      {d.payment_status === "test_verified" ? "Test payment" : "Verified"}
                     </Badge>
                   </div>
                   <div className="flex items-center gap-3 text-xs text-text-muted mt-1 flex-wrap">
                     <span>{formatDateTime(d.verified_at || d.created_at)}</span>
+                    {d.payment_status === "test_verified" && !d.razorpay_payment_id && (
+                      <span className="break-all font-mono">Test receipt {d.id}</span>
+                    )}
                     {d.razorpay_payment_id && (
                       <button
                         type="button"

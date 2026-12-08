@@ -75,12 +75,18 @@ const DonationModel = {
    * @param {string} donorId - UUID
    * @returns {Promise<Array>}
    */
-  async findByDonorId(donorId) {
+  async findById(id) {
+    const { data, error } = await supabaseAdmin.from(TABLE).select('*').eq('id', id).maybeSingle();
+    if (error) throw AppError.internal('Could not retrieve the donation receipt');
+    return data;
+  },
+
+  async findByDonorId(donorId, includeTest = false) {
     const { data, error } = await supabaseAdmin
       .from(TABLE)
       .select('*, fundraiser:fundraisers(id, title, category, status, goal_amount, raised_amount)')
       .eq('donor_id', donorId)
-      .eq('payment_status', 'verified')
+      .in('payment_status', includeTest ? ['verified', 'test_verified'] : ['verified'])
       .order('created_at', { ascending: false });
 
     if (error) {

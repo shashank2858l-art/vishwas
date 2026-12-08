@@ -29,6 +29,11 @@ const createOrderRules = [
     .isLength({ max: 100 }).withMessage('Donor name must be at most 100 characters'),
 ];
 
+const completeTestPaymentRules = [
+  ...createOrderRules,
+  body('request_id').isUUID(4).withMessage('Invalid test checkout reference'),
+];
+
 const verifyPaymentRules = [
   param('id').isUUID().withMessage('Invalid fundraiser ID'),
   body('razorpay_order_id')
@@ -72,6 +77,7 @@ const collectFundraiserRules = [
 module.exports = {
   createFundraiserRules,
   createOrderRules,
+  completeTestPaymentRules,
   verifyPaymentRules,
   recoverPaymentRules,
   reviewFundraiserRules,
