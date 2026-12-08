@@ -46,6 +46,11 @@ const verifyPaymentRules = [
     .isLength({ max: 100 }).withMessage('Donor name must be at most 100 characters'),
 ];
 
+const recoverPaymentRules = [
+  param('id').isUUID().withMessage('Invalid fundraiser ID'),
+  body('recovery_token').isString().isLength({ min: 1, max: 1024 }).withMessage('Checkout reference is required'),
+];
+
 const reviewFundraiserRules = [
   param('id').isUUID().withMessage('Invalid fundraiser ID'),
   body('decision')
@@ -68,6 +73,7 @@ module.exports = {
   createFundraiserRules,
   createOrderRules,
   verifyPaymentRules,
+  recoverPaymentRules,
   reviewFundraiserRules,
   collectFundraiserRules,
 };

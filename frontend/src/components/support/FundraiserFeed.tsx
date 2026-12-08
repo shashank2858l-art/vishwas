@@ -43,10 +43,18 @@ interface RazorpayOrderResponse {
   amount_rupees: number;
   currency: string;
   key_id: string;
+  recovery_token?: string;
   fundraiser: {
     id: string;
     title: string;
   };
+}
+
+interface PendingCheckout {
+  fundraiserId: string;
+  title: string;
+  token: string;
+  owner: string;
 }
 
 interface RazorpayVerifyResponse {
@@ -74,6 +82,18 @@ interface RazorpayInstance {
 declare global {
   interface Window {
     Razorpay?: new (options: Record<string, unknown>) => RazorpayInstance;
+  }
+}
+
+const pendingCheckoutKey = "vishwas-pending-razorpay-checkout";
+
+function readPendingCheckout(): PendingCheckout | null {
+  try {
+    const checkout = JSON.parse(sessionStorage.getItem(pendingCheckoutKey) ?? "null");
+    return checkout?.fundraiserId && checkout?.title && checkout?.token && typeof checkout?.owner === "string"
+      ? checkout : null;
+  } catch {
+    return null;
   }
 }
 
@@ -128,6 +148,15 @@ export function FundraiserFeed({
   const [donating, setDonating] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const [donateError, setDonateError] = useState("");
+  const [pendingCheckout, setPendingCheckout] = useState<PendingCheckout | null>(null);
+  const [recoveryError, setRecoveryError] = useState("");
+  const checkoutOwner = user?.id ?? "";
+  const recoverableCheckout = pendingCheckout?.owner === checkoutOwner ? pendingCheckout : null;
+
+  useEffect(() => {
+    const timer = setTimeout(() => setPendingCheckout(readPendingCheckout()), 0);
+    return () => clearTimeout(timer);
+  }, []);
   const [notice, setNotice] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
@@ -152,6 +181,41 @@ export function FundraiserFeed({
     }, 0);
     return () => clearTimeout(timer);
   }, [fetchFundraisers]);
+
+  const completeDonation = async (result: RazorpayVerifyResponse, token?: string) => {
+    const { amount, razorpay_payment_id: paymentId, payment_status: status } = result.donation;
+    if (token) {
+      if (readPendingCheckout()?.token === token) sessionStorage.removeItem(pendingCheckoutKey);
+      setPendingCheckout(checkout => checkout?.token === token ? null : checkout);
+    }
+    setSelectedCampaign(null);
+    setDonationAmount("100");
+    setNotice(
+      status === "test_verified"
+        ? `Test payment verified (${formatCurrency(amount)} • Payment ID: ${paymentId}). No money was collected.`
+        : `${t("support.feed.donationRecorded")} (${formatCurrency(amount)} • Payment ID: ${paymentId})`
+    );
+    await fetchFundraisers();
+    onDonationSuccess?.();
+  };
+
+  const recoverPayment = async () => {
+    if (!recoverableCheckout || donating || verifying) return;
+    setRecoveryError("");
+    setDonateError("");
+    setVerifying(true);
+    try {
+      const response = (await api.post(
+        `/fundraisers/${recoverableCheckout.fundraiserId}/razorpay/recover`,
+        { recovery_token: recoverableCheckout.token },
+      )) as ApiResponse<RazorpayVerifyResponse>;
+      await completeDonation(response.data, recoverableCheckout.token);
+    } catch (err) {
+      setRecoveryError(err instanceof Error ? err.message : "Payment verification failed. Try checking again.");
+    } finally {
+      setVerifying(false);
+    }
+  };
 
   const handleRazorpayPay = async () => {
     if (!selectedCampaign) return;
@@ -181,6 +245,18 @@ export function FundraiserFeed({
       }
 
       const campaignSnapshot = selectedCampaign;
+      if (order.recovery_token) {
+        const checkout = {
+          fundraiserId: campaignSnapshot.id, title: campaignSnapshot.title,
+          token: order.recovery_token, owner: checkoutOwner,
+        };
+        setPendingCheckout(checkout);
+        try {
+          sessionStorage.setItem(pendingCheckoutKey, JSON.stringify(checkout));
+        } catch {
+          // Recovery is still available while the page stays open.
+        }
+      }
       const resolvedDonorName = donorName.trim() || user?.name || "Anonymous Donor";
 
       const rzp = new window.Razorpay({
@@ -213,18 +289,7 @@ export function FundraiserFeed({
               donor_name: resolvedDonorName,
             })) as ApiResponse<RazorpayVerifyResponse>;
 
-            await fetchFundraisers();
-            onDonationSuccess?.();
-
-            const verifiedAmt = verifyRes.data?.donation?.amount ?? amount;
-            const payId = verifyRes.data?.donation?.razorpay_payment_id ?? response.razorpay_payment_id;
-            setSelectedCampaign(null);
-            setDonationAmount("100");
-            setNotice(
-              order.key_id.startsWith("rzp_test_")
-                ? `Test payment verified (${formatCurrency(verifiedAmt)} • Payment ID: ${payId}). No money was collected.`
-                : `${t("support.feed.donationRecorded")} (${formatCurrency(verifiedAmt)} • Payment ID: ${payId})`
-            );
+            await completeDonation(verifyRes.data, order.recovery_token);
           } catch (err) {
             setDonateError(err instanceof Error ? err.message : t("support.feed.donateError"));
           } finally {
@@ -265,7 +330,20 @@ export function FundraiserFeed({
     }
   };
 
-  if (loading) {
+  const recoveryPanel = recoverableCheckout && (
+    <div className="space-y-2 rounded-xl border border-border bg-bg-surface p-4">
+      <p className="text-sm text-text-secondary">
+        Already paid for <strong>{recoverableCheckout.title}</strong>? Check this payment before trying again.
+      </p>
+      <Button variant="outline" size="sm" disabled={donating || verifying} loading={verifying}
+        onClick={() => { void recoverPayment(); }}>
+        Payment completed
+      </Button>
+      {recoveryError && <p role="alert" className="text-sm text-danger">{recoveryError}</p>}
+    </div>
+  );
+
+  if (loading && !recoverableCheckout) {
     return (
       <div className="text-center py-16">
         <Loader2 className="mx-auto text-accent mb-4 animate-spin" size={32} />
@@ -274,7 +352,7 @@ export function FundraiserFeed({
     );
   }
 
-  if (loadError) {
+  if (loadError && !recoverableCheckout && !notice) {
     return (
       <div className="text-center py-16 max-w-md mx-auto">
         <p className="text-sm text-danger mb-4">{loadError}</p>
@@ -285,7 +363,7 @@ export function FundraiserFeed({
     );
   }
 
-  if (fundraisers.length === 0) {
+  if (fundraisers.length === 0 && !recoverableCheckout && !notice) {
     return (
       <div className="text-center py-16 max-w-md mx-auto">
         <Heart className="mx-auto text-text-muted mb-4 opacity-50" size={48} />
@@ -312,6 +390,7 @@ export function FundraiserFeed({
 
   return (
     <div className="space-y-6 max-w-4xl mx-auto">
+      {!selectedCampaign && recoveryPanel}
       {notice && (
         <div role="status" className="p-3.5 rounded-xl bg-success/10 border border-success/30 text-success text-sm flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -516,6 +595,8 @@ export function FundraiserFeed({
                     {!user && " Sign in to track your contributions in My Donations."}
                   </span>
                 </div>
+
+                {recoverableCheckout?.fundraiserId === selectedCampaign.id && recoveryPanel}
 
                 <div className="flex gap-3">
                   <Button

@@ -100,6 +100,15 @@ const FundraiserController = {
     }
   },
 
+  async recoverRazorpayPayment(req, res, next) {
+    try {
+      const result = await FundraiserService.recoverRazorpayPayment(req.params.id, req.body.recovery_token, req.user || null);
+      return sendSuccess(res, result, 'Payment verified and donation recorded');
+    } catch (err) {
+      next(err);
+    }
+  },
+
   async donate(req, res, next) {
     try {
       await FundraiserService.donate();

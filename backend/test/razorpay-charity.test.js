@@ -331,3 +331,39 @@ test('rejects a signed payment when the gateway order belongs to another campaig
   }, donorUser), { statusCode: 400 });
   assert.equal(insert.mock.callCount(), 0);
 });
+
+test('manual recovery records only captured payments for the original checkout', async (t) => {
+  const fundraiser = { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', title: 'Test campaign', status: 'active', raised_amount: 0 };
+  const order = {
+    id: 'order_Manual123', amount: 100, currency: 'INR',
+    notes: { fundraiser_id: fundraiser.id, donor_id: donorUser.id, donor_name: donorUser.name },
+  };
+  t.mock.method(FundraiserModel, 'findById', async () => fundraiser);
+  t.mock.method(RazorpayService, 'createOrder', async () => order);
+  t.mock.method(RazorpayService, 'fetchOrder', async () => order);
+  let payments = [];
+  t.mock.method(globalThis, 'fetch', async url => {
+    assert.equal(url, 'https://api.razorpay.com/v1/orders/order_Manual123/payments');
+    return new Response(JSON.stringify({ items: payments }));
+  });
+  let saved = null;
+  t.mock.method(DonationModel, 'findByRazorpayPaymentId', async () => saved);
+  const insert = t.mock.method(DonationModel, 'create', async data => {
+    saved = { id: 'donation-id', ...data };
+    return saved;
+  });
+  t.mock.method(AuditLogModel, 'create', async () => {});
+  const checkout = await FundraiserService.createRazorpayOrder(fundraiser.id, { amount: 1 }, donorUser);
+  assert.ok(checkout.recovery_token);
+  await assert.rejects(FundraiserService.recoverRazorpayPayment(fundraiser.id, checkout.recovery_token, null), { statusCode: 403 });
+  await assert.rejects(FundraiserService.recoverRazorpayPayment(fundraiser.id, checkout.recovery_token, donorUser), { statusCode: 409 });
+  payments = [{ id: 'pay_Manual123', order_id: order.id, amount: 100, currency: 'INR', status: 'authorized' }];
+  await assert.rejects(FundraiserService.recoverRazorpayPayment(fundraiser.id, checkout.recovery_token, donorUser), { statusCode: 409 });
+  assert.equal(insert.mock.callCount(), 0);
+  payments[0].status = 'captured';
+  const result = await FundraiserService.recoverRazorpayPayment(fundraiser.id, checkout.recovery_token, donorUser);
+  assert.equal(result.donation.razorpay_payment_id, 'pay_Manual123');
+  const replay = await FundraiserService.recoverRazorpayPayment(fundraiser.id, checkout.recovery_token, donorUser);
+  assert.equal(replay.duplicate, true);
+  assert.equal(insert.mock.callCount(), 1);
+});

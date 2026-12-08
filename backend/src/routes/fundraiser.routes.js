@@ -11,6 +11,7 @@ const {
   createFundraiserRules,
   createOrderRules,
   verifyPaymentRules,
+  recoverPaymentRules,
 } = require('../validators/fundraiser.validator');
 const env = require('../config/env');
 
@@ -44,6 +45,8 @@ router.post('/:id/upload-image', authenticate, upload.single('image'), Fundraise
 // Razorpay verified checkout flow
 router.post('/:id/razorpay/order', optionalAuthenticate, validate(createOrderRules), FundraiserController.createRazorpayOrder);
 router.post('/:id/razorpay/verify', optionalAuthenticate, validate(verifyPaymentRules), FundraiserController.verifyRazorpayPayment);
+
+router.post('/:id/razorpay/recover', optionalAuthenticate, validate(recoverPaymentRules), FundraiserController.recoverRazorpayPayment);
 
 // Legacy unverified donation endpoint disabled (returns 410)
 router.post('/:id/donate', FundraiserController.donate);

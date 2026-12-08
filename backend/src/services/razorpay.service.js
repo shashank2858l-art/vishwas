@@ -91,6 +91,17 @@ const RazorpayService = {
     return res.json();
   },
 
+  async fetchOrderPayments(orderId) {
+    const res = await fetch(`${RAZORPAY_API_BASE}/orders/${encodeURIComponent(orderId)}/payments`, {
+      headers: { Authorization: this.getAuthHeader() },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) throw AppError.badRequest('Unable to check payments for this Razorpay order');
+    const body = await res.json();
+    if (!Array.isArray(body.items)) throw AppError.internal('Unexpected response from Razorpay');
+    return body.items;
+  },
+
   async fetchPayment(paymentId) {
     const authHeader = this.getAuthHeader();
     const res = await fetch(`${RAZORPAY_API_BASE}/payments/${encodeURIComponent(paymentId)}`, {

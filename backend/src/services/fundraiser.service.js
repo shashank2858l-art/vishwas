@@ -2,6 +2,8 @@
  * Fundraiser Service — Business logic for community support fundraisers and Razorpay charity payments.
  */
 
+const jwt = require('jsonwebtoken');
+const { createHmac } = require('node:crypto');
 const FundraiserModel = require('../models/fundraiser.model');
 const DonationModel = require('../models/donation.model');
 const AuditLogModel = require('../models/auditLog.model');
@@ -17,6 +19,18 @@ const PUBLIC_FUNDRAISER_STATUSES = [
   FUNDRAISER_STATUS.COLLECTED,
   FUNDRAISER_STATUS.COMPLETED,
 ];
+
+const recoveryAudience = 'vishwas-razorpay-order-recovery';
+const recoverySigningKey = () => createHmac('sha256', env.jwtSecret).update(recoveryAudience).digest();
+
+function validateRazorpayOrder(order, orderId, fundraiserId, user) {
+  if (order.id !== orderId || order.notes?.fundraiser_id !== fundraiserId ||
+      (order.notes?.donor_id || null) !== (user?.id ?? null) ||
+      order.currency !== 'INR' || !Number.isSafeInteger(order.amount) ||
+      order.amount < 100 || order.amount % 100 !== 0) {
+    throw AppError.badRequest('Razorpay order does not match this donation');
+  }
+}
 
 const FundraiserService = {
   /**
@@ -157,6 +171,11 @@ const FundraiserService = {
 
     return {
       order_id: order.id,
+      recovery_token: jwt.sign({ orderId: order.id, fundraiserId, donorId: user?.id ?? null }, recoverySigningKey(), {
+        algorithm: 'HS256',
+        audience: recoveryAudience,
+        expiresIn: '7d',
+      }),
       amount: order.amount,
       amount_rupees: amountRupees,
       currency: order.currency || 'INR',
@@ -192,6 +211,34 @@ const FundraiserService = {
       throw AppError.badRequest('Invalid Razorpay payment signature');
     }
 
+    return this.recordRazorpayPayment(fundraiserId, orderId, paymentId, user, { rawDonorName });
+  },
+
+  async recoverRazorpayPayment(fundraiserId, recoveryToken, user = null) {
+    let checkout;
+    try {
+      checkout = jwt.verify(recoveryToken, recoverySigningKey(), { algorithms: ['HS256'], audience: recoveryAudience });
+    } catch {
+      throw AppError.badRequest('This checkout reference is invalid or expired.');
+    }
+    if (checkout.fundraiserId !== fundraiserId || checkout.donorId !== (user?.id ?? null)) {
+      throw AppError.forbidden('This checkout belongs to a different fundraiser or account.');
+    }
+
+    const { orderId } = checkout;
+    const order = await RazorpayService.fetchOrder(orderId);
+    validateRazorpayOrder(order, orderId, fundraiserId, user);
+    const payments = await RazorpayService.fetchOrderPayments(orderId);
+    const payment = payments.find(item => item.status === 'captured' &&
+      item.order_id === orderId && item.currency === order.currency && item.amount === order.amount);
+    if (!payment) {
+      throw AppError.conflict('Razorpay has not confirmed the payment yet. Check again before making another payment.');
+    }
+
+    return this.recordRazorpayPayment(fundraiserId, orderId, payment.id, user, { confirmed: { order, payment } });
+  },
+
+  async recordRazorpayPayment(fundraiserId, orderId, paymentId, user, { confirmed, rawDonorName }) {
     const fundraiser = await FundraiserModel.findById(fundraiserId);
     if (!fundraiser) throw AppError.notFound('Fundraiser not found');
 
@@ -219,15 +266,13 @@ const FundraiserService = {
     const existing = await DonationModel.findByRazorpayPaymentId(paymentId);
     if (existing) return receipt(existing, true);
 
-    const [order, initialPayment] = await Promise.all([
+    const [order, initialPayment] = confirmed ? [confirmed.order, confirmed.payment] : await Promise.all([
       RazorpayService.fetchOrder(orderId),
       RazorpayService.fetchPayment(paymentId),
     ]);
     let payment = initialPayment;
-    if (order.id !== orderId || order.notes?.fundraiser_id !== fundraiserId ||
-        (order.notes?.donor_id || null) !== (user?.id ?? null) ||
-        order.currency !== 'INR' || !Number.isSafeInteger(order.amount) ||
-        order.amount < 100 || order.amount % 100 !== 0 || order.amount !== payment.amount) {
+    validateRazorpayOrder(order, orderId, fundraiserId, user);
+    if (order.amount !== payment.amount) {
       throw AppError.badRequest('Razorpay order does not match this donation');
     }
     if (payment.order_id !== orderId) {
@@ -236,7 +281,7 @@ const FundraiserService = {
     if (payment.currency && payment.currency !== 'INR') {
       throw AppError.badRequest('Only INR donations are supported');
     }
-    if (payment.status === 'authorized') {
+    if (!confirmed && payment.status === 'authorized') {
       payment = await RazorpayService.capturePayment(paymentId, payment.amount, payment.currency || 'INR');
     }
     if (payment.status !== 'captured' || payment.id !== paymentId || payment.order_id !== orderId ||
@@ -246,7 +291,7 @@ const FundraiserService = {
 
     const amountRupees = order.amount / 100;
 
-    const donorName = String(rawDonorName || user?.name || payment.notes?.donor_name || 'Anonymous').trim() || 'Anonymous';
+    const donorName = String(rawDonorName || user?.name || order.notes?.donor_name || 'Anonymous').trim() || 'Anonymous';
 
     let donation;
     try {
