@@ -207,6 +207,15 @@ test('draft vs publish lifecycle, complaint linking, volunteer PII privacy & wit
   t.mock.method(CommunityInitiativeModel, 'findParticipation', async (initId, userId) =>
     participantRows.find((p) => p.initiative_id === initId && p.user_id === userId) || null
   );
+  t.mock.method(CommunityInitiativeModel, 'findParticipationById', async (pid) =>
+    participantRows.find((p) => p.id === pid) || null
+  );
+  t.mock.method(CommunityInitiativeModel, 'updateParticipationById', async (pid, updates) => {
+    const idx = participantRows.findIndex((p) => p.id === pid);
+    if (idx < 0) return null;
+    participantRows[idx] = { ...participantRows[idx], ...updates };
+    return participantRows[idx];
+  });
   t.mock.method(CommunityInitiativeModel, 'upsertParticipation', async (payload) => {
     const idx = participantRows.findIndex(
       (p) => p.initiative_id === payload.initiative_id && p.user_id === payload.user_id
@@ -261,25 +270,49 @@ test('draft vs publish lifecycle, complaint linking, volunteer PII privacy & wit
   );
   assert.equal(approved.status, 'approved');
 
-  // 3. Citizen joins privately (share_name_publicly: false)
+  // 3. Citizen applies with a mobile number (pending_approval until admin approves)
+  await assert.rejects(
+    InitiativeService.participate(draft.id, citizenUser, {
+      participation_type: 'volunteer',
+      share_name_publicly: false,
+    }),
+    { statusCode: 400 }
+  );
+
   const joined = await InitiativeService.participate(draft.id, citizenUser, {
     participation_type: 'volunteer',
+    mobile_number: '9876543210',
     share_name_publicly: false,
   });
   assert.equal(joined.confirmation.participation_type, 'volunteer');
-  assert.equal(joined.initiative.volunteer_count, 1);
+  assert.equal(joined.confirmation.status, 'pending_approval');
+  assert.equal(joined.initiative.volunteer_count, 0);
 
-  // 4. Verify public detail never exposes volunteer email/phone or private name
+  // Admin approves the citizen application
+  const approvedApplicant = await InitiativeService.adminReviewParticipant(
+    draft.id,
+    joined.confirmation.id,
+    'approved',
+    'Identity verified',
+    adminUser.id
+  );
+  assert.equal(approvedApplicant.participant.status, 'approved');
+  assert.equal(approvedApplicant.initiative.volunteer_count, 1);
+
+  // 4. Verify public detail never exposes volunteer email/phone/mobile or private name
   const publicDetail = await InitiativeService.getInitiativeDetail(draft.id, null);
   assert.equal(publicDetail.participants.length, 1);
   assert.equal(publicDetail.participants[0].display_name, 'Anonymous Volunteer');
   assert.equal(publicDetail.participants[0].email, undefined);
   assert.equal(publicDetail.participants[0].phone, undefined);
+  assert.equal(publicDetail.participants[0].mobile_number, undefined);
+  assert.equal(publicDetail.applicant_details, undefined);
 
   // 5. Capacity enforcement blocks second volunteer
   await assert.rejects(
     InitiativeService.participate(draft.id, { ...ngoOwner, id: '44444444-4444-4444-8444-444444444444' }, {
       participation_type: 'volunteer',
+      mobile_number: '9123456789',
     }),
     { statusCode: 409 }
   );
@@ -288,4 +321,113 @@ test('draft vs publish lifecycle, complaint linking, volunteer PII privacy & wit
   const withdrawn = await InitiativeService.withdrawParticipation(draft.id, citizenUser);
   assert.equal(withdrawn.withdrawn, true);
   assert.equal(withdrawn.initiative.volunteer_count, 0);
+});
+
+test('admin creates published event without NGO pre-approval and joined citizen sees it in my-participation', async (t) => {
+  const adminOrg = {
+    id: '99999999-9999-4999-8999-999999999999',
+    user_id: adminUser.id,
+    name: 'Platform Admin (VISHWAS Civic Desk)',
+    verification_status: 'verified',
+    contact_email: adminUser.email,
+  };
+  let storedEvent = null;
+  const participations = [];
+
+  mockSupabaseBatchLookups(t, { users: [citizenUser, adminUser], complaints: [] });
+  t.mock.method(AuditLogModel, 'create', async () => null);
+  t.mock.method(NgoOrganizationModel, 'findByUserId', async () => null);
+  t.mock.method(NgoOrganizationModel, 'create', async (payload) => ({ ...adminOrg, ...payload }));
+  t.mock.method(NgoOrganizationModel, 'findById', async () => adminOrg);
+  t.mock.method(NgoOrganizationModel, 'findByIds', async () => [adminOrg]);
+
+  t.mock.method(CommunityInitiativeModel, 'create', async (data) => {
+    storedEvent = {
+      id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+      ...data,
+    };
+    return storedEvent;
+  });
+  t.mock.method(CommunityInitiativeModel, 'list', async (filters) => {
+    if (!storedEvent) return [];
+    if (filters.type && storedEvent.type !== filters.type) return [];
+    if (filters.statuses && !filters.statuses.includes(storedEvent.status)) return [];
+    return [storedEvent];
+  });
+  t.mock.method(CommunityInitiativeModel, 'findById', async (id) => (storedEvent?.id === id ? storedEvent : null));
+  t.mock.method(CommunityInitiativeModel, 'listParticipantsByInitiativeIds', async () =>
+    participations.filter((p) => p.status !== 'withdrawn')
+  );
+  t.mock.method(CommunityInitiativeModel, 'findParticipation', async (initId, userId) =>
+    participations.find((p) => p.initiative_id === initId && p.user_id === userId) || null
+  );
+  t.mock.method(CommunityInitiativeModel, 'findParticipationById', async (pid) =>
+    participations.find((p) => p.id === pid) || null
+  );
+  t.mock.method(CommunityInitiativeModel, 'updateParticipationById', async (pid, updates) => {
+    const idx = participations.findIndex((p) => p.id === pid);
+    if (idx < 0) return null;
+    participations[idx] = { ...participations[idx], ...updates };
+    return participations[idx];
+  });
+  t.mock.method(CommunityInitiativeModel, 'listReportsByInitiativeIds', async () => []);
+  t.mock.method(CommunityInitiativeModel, 'upsertParticipation', async (payload) => {
+    const row = { id: 'ffffffff-ffff-4fff-8fff-ffffffffffff', created_at: new Date().toISOString(), ...payload };
+    const idx = participations.findIndex((p) => p.initiative_id === payload.initiative_id && p.user_id === payload.user_id);
+    if (idx >= 0) participations[idx] = row;
+    else participations.push(row);
+    return row;
+  });
+  t.mock.method(CommunityInitiativeModel, 'listParticipationsByUser', async (userId) =>
+    participations.filter((p) => p.user_id === userId)
+  );
+  t.mock.method(CommunityInitiativeModel, 'listUpdatesByInitiativeIds', async () => []);
+
+  const created = await InitiativeService.createInitiative(adminUser, {
+    title: 'Ward 5 Lake Cleanup Drive',
+    type: 'event',
+    action_type: 'cleaning_drive',
+    category: 'environment',
+    description: 'Community lake shore cleaning and waste sorting event.',
+    objective: 'Clean the lake perimeter and install waste bins.',
+    location: 'Ward 5 Lake Gate',
+    starts_at: new Date(Date.now() + 86400000).toISOString(),
+    publish: true,
+  });
+
+  assert.equal(created.status, 'approved');
+  assert.equal(created.type, 'event');
+
+  const eventsList = await InitiativeService.listPublicInitiatives({ type: 'event' }, citizenUser);
+  assert.equal(eventsList.length, 1);
+  assert.equal(eventsList[0].id, created.id);
+
+  const applied = await InitiativeService.participate(created.id, citizenUser, {
+    participation_type: 'volunteer',
+    mobile_number: '9876543210',
+  });
+  assert.equal(applied.confirmation.status, 'pending_approval');
+
+  const myPart = await InitiativeService.getMyParticipation(citizenUser);
+  assert.equal(myPart.initiatives.length, 1);
+  assert.equal(myPart.initiatives[0].id, created.id);
+  assert.equal(myPart.initiatives[0].my_participation.status, 'pending_approval');
+
+  // Admin sees citizen mobile in Initiatives queue and can approve or disagree
+  const adminQueue = await InitiativeService.adminListModerationQueue();
+  assert.equal(adminQueue.length, 1);
+  assert.equal(adminQueue[0].applicant_details.length, 1);
+  assert.equal(adminQueue[0].applicant_details[0].mobile_number, '9876543210');
+
+  const disagreed = await InitiativeService.adminReviewParticipant(
+    created.id,
+    applied.confirmation.id,
+    'rejected',
+    'Unable to reach applicant',
+    adminUser.id
+  );
+  assert.equal(disagreed.participant.status, 'rejected');
+  assert.equal(disagreed.participant.verification_note, 'Unable to reach applicant');
 });

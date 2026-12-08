@@ -166,9 +166,38 @@ const CommunityInitiativeModel = {
     return data || null;
   },
 
+  async findParticipationById(id) {
+    const { data, error } = await supabaseAdmin
+      .from(PARTICIPANTS_TABLE)
+      .select('*')
+      .eq('id', id)
+      .single();
+
+    if (error && error.code !== 'PGRST116') {
+      throw AppError.internal(`Database error: ${error.message}`);
+    }
+
+    return data || null;
+  },
+
+  async updateParticipationById(id, updates) {
+    const { data, error } = await supabaseAdmin
+      .from(PARTICIPANTS_TABLE)
+      .update(updates)
+      .eq('id', id)
+      .select('*')
+      .single();
+
+    if (error) {
+      throw AppError.internal(`Database error: ${error.message}`);
+    }
+
+    return data;
+  },
+
   /**
-   * List active participants (registered/attended) for one or more initiatives.
-   * Never fetches email/phone from users table — only name when opted in.
+   * List participants for one or more initiatives.
+   * Public callers only receive display_name (never mobile or email).
    * @param {string[]} initiativeIds
    * @returns {Promise<Object[]>}
    */
@@ -176,9 +205,9 @@ const CommunityInitiativeModel = {
     if (!initiativeIds || initiativeIds.length === 0) return [];
     const { data, error } = await supabaseAdmin
       .from(PARTICIPANTS_TABLE)
-      .select('id, initiative_id, user_id, participation_type, status, share_name_publicly, note, created_at')
+      .select('id, initiative_id, user_id, participation_type, status, applicant_name, applicant_email, mobile_number, verification_note, reviewed_by, reviewed_at, share_name_publicly, note, created_at')
       .in('initiative_id', initiativeIds)
-      .in('status', ['registered', 'attended'])
+      .in('status', ['pending_approval', 'approved', 'rejected', 'registered', 'attended'])
       .order('created_at', { ascending: true });
 
     if (error) {

@@ -125,6 +125,7 @@ const AUDIT_ACTIONS = {
   INITIATIVE_MODERATED: 'initiative_moderated',
   INITIATIVE_COMPLETED: 'initiative_completed',
   INITIATIVE_REPORTED: 'initiative_reported',
+  INITIATIVE_PARTICIPANT_REVIEWED: 'initiative_participant_reviewed',
   FUNDRAISER_CREATED: 'fundraiser_created',
   FUNDRAISER_REVIEWED: 'fundraiser_reviewed',
   FUNDRAISER_COLLECTED: 'fundraiser_collected',

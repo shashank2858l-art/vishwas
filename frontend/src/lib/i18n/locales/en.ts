@@ -847,7 +847,7 @@ export const en = {
 
   // Community Civic Engagement, Volunteer Events, Peaceful Campaigns & NGO Verification
   "comm.tab.issues": "Community Issues",
-  "comm.tab.events": "Volunteer Events",
+  "comm.tab.events": "Events",
   "comm.tab.campaigns": "Civic Campaigns",
   "comm.tab.participation": "My Participation",
 
@@ -1039,7 +1039,7 @@ export const en = {
   "comm.init.filter.completed": "Completed",
   "comm.init.filter.allOrgs": "All Organizations",
   "comm.init.filter.allCategories": "All Categories",
-  "comm.init.emptyEventsTitle": "No volunteer events match your filters",
+  "comm.init.emptyEventsTitle": "No events match your filters",
   "comm.init.emptyCampaignsTitle": "No civic campaigns match your filters",
   "comm.init.emptyDesc": "Try clearing filters or check back as verified NGOs publish new local initiatives.",
 

@@ -200,9 +200,23 @@ export interface InitiativeParticipantPublic {
   id: string;
   display_name: string;
   participation_type: "volunteer" | "supporter";
-  status: "registered" | "withdrawn" | "attended";
+  status: "registered" | "approved" | "attended" | "pending_approval" | "rejected" | "withdrawn";
   share_name_publicly: boolean;
   joined_at: string;
+}
+
+export interface InitiativeApplicantDetail {
+  id: string;
+  user_id: string;
+  applicant_name: string;
+  applicant_email?: string | null;
+  mobile_number?: string | null;
+  participation_type: "volunteer" | "supporter";
+  status: "pending_approval" | "approved" | "rejected" | "registered" | "attended" | "withdrawn";
+  verification_note?: string | null;
+  note?: string | null;
+  applied_at: string;
+  reviewed_at?: string | null;
 }
 
 export interface InitiativeUpdateEntry {
@@ -271,6 +285,7 @@ export interface CommunityInitiative {
     id: string;
     participation_type: "volunteer" | "supporter";
     status: string;
+    verification_note?: string | null;
     share_name_publicly: boolean;
     created_at: string;
   } | null;
@@ -278,6 +293,7 @@ export interface CommunityInitiative {
   safety_notice?: string | null;
   can_manage?: boolean;
   participants?: InitiativeParticipantPublic[];
+  applicant_details?: InitiativeApplicantDetail[];
   updates?: InitiativeUpdateEntry[];
   reports?: InitiativeReportEntry[];
 }

@@ -105,17 +105,25 @@ async function resolveVerifiedOrganizationForAuthor(user) {
   }
 
   // Verified platform admins can publish civic drives without a separate manual approval loop
-  if (user.role === ROLES.ADMIN && !org) {
-    org = await NgoOrganizationModel.create({
-      user_id: user.id,
-      name: `${user.name} (VISHWAS Civic Desk)`,
-      description: 'Verified platform civic coordination office.',
-      focus_areas: ['community', 'sanitation', 'accountability'],
-      contact_email: user.email,
-      verification_status: NGO_VERIFICATION_STATUS.VERIFIED,
-      verified_by: user.id,
-      verified_at: new Date().toISOString(),
-    });
+  if (user.role === ROLES.ADMIN) {
+    if (!org) {
+      org = await NgoOrganizationModel.create({
+        user_id: user.id,
+        name: `${user.name} (VISHWAS Civic Desk)`,
+        description: 'Verified platform civic coordination office.',
+        focus_areas: ['community', 'sanitation', 'accountability'],
+        contact_email: user.email,
+        verification_status: NGO_VERIFICATION_STATUS.VERIFIED,
+        verified_by: user.id,
+        verified_at: new Date().toISOString(),
+      });
+    } else if (org.verification_status !== NGO_VERIFICATION_STATUS.VERIFIED) {
+      org = await NgoOrganizationModel.update(org.id, {
+        verification_status: NGO_VERIFICATION_STATUS.VERIFIED,
+        verified_by: user.id,
+        verified_at: new Date().toISOString(),
+      });
+    }
     return org;
   }
 
@@ -131,6 +139,12 @@ async function assertRelatedComplaintExists(complaintId) {
     throw AppError.badRequest('Linked community complaint was not found');
   }
   return complaint;
+}
+
+const ACTIVE_PARTICIPANT_STATUSES = ['registered', 'approved', 'attended'];
+
+function normalizeMobile(raw) {
+  return String(raw || '').replace(/[\s-]/g, '').replace(/^\+91/, '');
 }
 
 async function enrichInitiatives(initiatives, currentUser = null, options = {}) {
@@ -170,8 +184,9 @@ async function enrichInitiatives(initiatives, currentUser = null, options = {}) 
   return initiatives.map((item) => {
     const org = orgsMap[item.ngo_id] || null;
     const itemParticipants = participants.filter((p) => p.initiative_id === item.id);
-    const volunteersCount = itemParticipants.filter((p) => p.participation_type === 'volunteer').length;
-    const supportersCount = itemParticipants.filter((p) => p.participation_type === 'supporter').length;
+    const activeParticipants = itemParticipants.filter((p) => ACTIVE_PARTICIPANT_STATUSES.includes(p.status));
+    const volunteersCount = activeParticipants.filter((p) => p.participation_type === 'volunteer').length;
+    const supportersCount = activeParticipants.filter((p) => p.participation_type === 'supporter').length;
     const myParticipation = currentUser
       ? itemParticipants.find((p) => p.user_id === currentUser.id) || null
       : null;
@@ -213,7 +228,7 @@ async function enrichInitiatives(initiatives, currentUser = null, options = {}) 
       related_complaint: item.related_complaint_id ? complaintsMap[item.related_complaint_id] || null : null,
       volunteer_count: volunteersCount,
       supporter_count: supportersCount,
-      participant_count: itemParticipants.length,
+      participant_count: activeParticipants.length,
       updates_count: itemUpdates.length,
       latest_update: itemUpdates[0] || null,
       my_participation: myParticipation
@@ -221,6 +236,7 @@ async function enrichInitiatives(initiatives, currentUser = null, options = {}) 
             id: myParticipation.id,
             participation_type: myParticipation.participation_type,
             status: myParticipation.status,
+            verification_note: myParticipation.verification_note || null,
             share_name_publicly: myParticipation.share_name_publicly,
             created_at: myParticipation.created_at,
           }
@@ -231,12 +247,12 @@ async function enrichInitiatives(initiatives, currentUser = null, options = {}) 
     };
 
     if (options.includeParticipants) {
-      result.participants = itemParticipants.map((p) => {
+      result.participants = activeParticipants.map((p) => {
         const allowName = p.share_name_publicly || isOwnerOrAdmin;
         return {
           id: p.id,
           display_name: allowName
-            ? namesMap[p.user_id] || (p.participation_type === 'supporter' ? 'Verified Supporter' : 'Verified Volunteer')
+            ? namesMap[p.user_id] || p.applicant_name || (p.participation_type === 'supporter' ? 'Verified Supporter' : 'Verified Volunteer')
             : p.participation_type === 'supporter'
               ? 'Anonymous Supporter'
               : 'Anonymous Volunteer',
@@ -247,6 +263,22 @@ async function enrichInitiatives(initiatives, currentUser = null, options = {}) 
         };
       });
       result.updates = itemUpdates;
+    }
+
+    if (options.includeApplicantDetails && currentUser?.role === ROLES.ADMIN) {
+      result.applicant_details = itemParticipants.map((p) => ({
+        id: p.id,
+        user_id: p.user_id,
+        applicant_name: p.applicant_name || namesMap[p.user_id] || 'Citizen',
+        applicant_email: p.applicant_email || null,
+        mobile_number: p.mobile_number || null,
+        participation_type: p.participation_type,
+        status: p.status,
+        verification_note: p.verification_note || null,
+        note: p.note || null,
+        applied_at: p.created_at,
+        reviewed_at: p.reviewed_at || null,
+      }));
     }
 
     if (options.includeReports) {
@@ -562,16 +594,22 @@ const InitiativeService = {
       payload.participation_type ||
       (initiative.type === 'campaign' ? 'supporter' : 'volunteer');
 
+    const mobileNumber = normalizeMobile(payload.mobile_number);
+
+    if (!/^\d{10}$/.test(mobileNumber)) {
+      throw AppError.badRequest('A valid 10-digit mobile number is required to apply');
+    }
+
     const existing = await CommunityInitiativeModel.findParticipation(initiativeId, user.id);
 
     if (
       participationType === 'volunteer' &&
       initiative.max_volunteers &&
-      (!existing || existing.status !== 'registered' || existing.participation_type !== 'volunteer')
+      (!existing || !ACTIVE_PARTICIPANT_STATUSES.includes(existing.status) || existing.participation_type !== 'volunteer')
     ) {
-      const activeParticipants = await CommunityInitiativeModel.listParticipantsByInitiativeIds([initiativeId]);
-      const currentVolunteerCount = activeParticipants.filter(
-        (p) => p.participation_type === 'volunteer'
+      const participants = await CommunityInitiativeModel.listParticipantsByInitiativeIds([initiativeId]);
+      const currentVolunteerCount = participants.filter(
+        (p) => p.participation_type === 'volunteer' && ACTIVE_PARTICIPANT_STATUSES.includes(p.status)
       ).length;
       if (currentVolunteerCount >= initiative.max_volunteers) {
         throw AppError.conflict('Maximum volunteer capacity has been reached for this initiative');
@@ -582,7 +620,13 @@ const InitiativeService = {
       initiative_id: initiativeId,
       user_id: user.id,
       participation_type: participationType,
-      status: 'registered',
+      status: 'pending_approval',
+      applicant_name: String(user.name || payload.applicant_name || 'Citizen').trim(),
+      applicant_email: user.email || null,
+      mobile_number: mobileNumber,
+      verification_note: null,
+      reviewed_by: null,
+      reviewed_at: null,
       share_name_publicly:
         payload.share_name_publicly !== undefined ? Boolean(payload.share_name_publicly) : true,
       note: payload.note?.trim() || null,
@@ -817,7 +861,73 @@ const InitiativeService = {
     const filters = {};
     if (status) filters.status = status;
     const rows = await CommunityInitiativeModel.list(filters);
-    return enrichInitiatives(rows, { role: ROLES.ADMIN }, { includeReports: true });
+    return enrichInitiatives(rows, { role: ROLES.ADMIN }, {
+      includeReports: true,
+      includeParticipants: true,
+      includeApplicantDetails: true,
+    });
+  },
+
+  /**
+   * Admin reviews the citizen application and contact information and approves or disagrees with an application.
+   */
+  async adminReviewParticipant(initiativeId, participantId, decision, note, adminId) {
+    if (!['approved', 'rejected'].includes(decision)) {
+      throw AppError.badRequest('Decision must be approved or rejected');
+    }
+
+    const initiative = await CommunityInitiativeModel.findById(initiativeId);
+    if (!initiative) throw AppError.notFound('Initiative not found');
+
+    const participant = await CommunityInitiativeModel.findParticipationById(participantId);
+    if (!participant || participant.initiative_id !== initiativeId) {
+      throw AppError.notFound('Citizen application not found for this initiative');
+    }
+
+    if (decision === 'approved' && participant.participation_type === 'volunteer' && initiative.max_volunteers) {
+      const participants = await CommunityInitiativeModel.listParticipantsByInitiativeIds([initiativeId]);
+      const currentVolunteerCount = participants.filter(
+        (p) =>
+          p.id !== participantId &&
+          p.participation_type === 'volunteer' &&
+          ACTIVE_PARTICIPANT_STATUSES.includes(p.status)
+      ).length;
+      if (currentVolunteerCount >= initiative.max_volunteers) {
+        throw AppError.conflict('Maximum volunteer capacity has been reached for this initiative');
+      }
+    }
+
+    const trimmedNote = note ? String(note).trim() : null;
+    const updatedParticipant = await CommunityInitiativeModel.updateParticipationById(participantId, {
+      status: decision,
+      verification_note: trimmedNote || (decision === 'rejected' ? 'Application disagreed by administrator' : null),
+      reviewed_by: adminId,
+      reviewed_at: new Date().toISOString(),
+    });
+
+    await AuditLogModel.create({
+      complaint_id: initiative.related_complaint_id || null,
+      action: AUDIT_ACTIONS.INITIATIVE_PARTICIPANT_REVIEWED,
+      actor: adminId,
+      metadata: {
+        initiative_id: initiativeId,
+        participant_id: participantId,
+        applicant_user_id: participant.user_id,
+        decision,
+        note: trimmedNote,
+      },
+    });
+
+    const [enriched] = await enrichInitiatives([initiative], { id: adminId, role: ROLES.ADMIN }, {
+      includeReports: true,
+      includeParticipants: true,
+      includeApplicantDetails: true,
+    });
+
+    return {
+      participant: updatedParticipant,
+      initiative: enriched,
+    };
   },
 
   /**

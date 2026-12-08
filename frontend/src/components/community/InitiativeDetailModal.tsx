@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   Calendar,
   MapPin,
@@ -40,12 +41,15 @@ export function InitiativeDetailModal({
   onUpdated,
 }: InitiativeDetailModalProps) {
   const { t, formatDateTime, formatNumber } = useI18n();
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, user } = useAuth();
+  const router = useRouter();
   const [detail, setDetail] = useState<CommunityInitiative | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [shareNamePublicly, setShareNamePublicly] = useState(true);
+  const [mobileNumber, setMobileNumber] = useState("");
+  const [applyNote, setApplyNote] = useState("");
   const [joinBusy, setJoinBusy] = useState(false);
 
   // Organizer update/outcome forms
@@ -70,6 +74,8 @@ export function InitiativeDetailModal({
       setError("");
       setNotice("");
       setShowReportForm(false);
+      setMobileNumber(user?.phone ? user.phone.replace(/\D/g, "").slice(0, 10) : "");
+      setApplyNote("");
 
       initiativeService
         .getById(initiativeId)
@@ -95,23 +101,30 @@ export function InitiativeDetailModal({
   const handleJoin = async (participationType: "volunteer" | "supporter") => {
     if (!detail) return;
     if (!isAuthenticated) {
-      setError(t("comm.init.loginToJoin"));
+      onClose();
+      router.push("/login");
       return;
     }
+    const cleanMobile = mobileNumber.replace(/\D/g, "");
+    if (!/^[6-9]\d{9}$/.test(cleanMobile) && !/^\d{10}$/.test(cleanMobile)) {
+      setError("Please enter a valid 10-digit mobile number.");
+      return;
+    }
+
     setJoinBusy(true);
     setError("");
     setNotice("");
     try {
       const res = await initiativeService.participate(detail.id, {
         participation_type: participationType,
+        mobile_number: cleanMobile,
         share_name_publicly: shareNamePublicly,
+        note: applyNote.trim() || undefined,
       });
       setDetail(res.initiative);
       onUpdated(res.initiative);
       setNotice(
-        t("comm.init.joinedConfirm", {
-          title: res.confirmation.initiative_title,
-        })
+        `Application submitted for "${res.confirmation.initiative_title}". Waiting for Admin identity verification.`
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : t("comm.init.joinError"));
@@ -203,9 +216,14 @@ export function InitiativeDetailModal({
     }
   };
 
-  const isJoined = Boolean(
-    detail?.my_participation && detail.my_participation.status !== "withdrawn"
-  );
+  const myParticipationStatus = detail?.my_participation?.status;
+  const isPendingApproval = myParticipationStatus === "pending_approval";
+  const isDeclined = myParticipationStatus === "rejected";
+  const isApprovedJoined =
+    myParticipationStatus === "approved" ||
+    myParticipationStatus === "registered" ||
+    myParticipationStatus === "attended";
+  const isJoined = isPendingApproval || isApprovedJoined;
 
   return (
     <Modal
@@ -404,53 +422,129 @@ export function InitiativeDetailModal({
                 </span>
               </div>
 
-              {!isJoined && (
-                <label className="flex items-center gap-2 text-xs text-text-secondary cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={shareNamePublicly}
-                    onChange={(e) => setShareNamePublicly(e.target.checked)}
-                    className="rounded border-border"
+              {isPendingApproval && (
+                <div className="px-3 py-2 rounded-lg bg-warning/10 border border-warning/30 text-xs text-warning flex items-center gap-2">
+                  <Clock size={14} className="shrink-0" />
+                  <span>Pending Admin Verification — your mobile details are under review.</span>
+                </div>
+              )}
+
+              {isApprovedJoined && (
+                <div className="px-3 py-2 rounded-lg bg-success/10 border border-success/30 text-xs text-success flex items-center gap-2">
+                  <CheckCircle2 size={14} className="shrink-0" />
+                  <span>Verified &amp; Approved by Admin — your spot in this event is confirmed.</span>
+                </div>
+              )}
+
+              {isDeclined && (
+                <div className="px-3 py-2 rounded-lg bg-danger/10 border border-danger/30 text-xs text-danger space-y-0.5">
+                  <div className="font-medium">Application Disagreed by Admin</div>
+                  {detail.my_participation?.verification_note && (
+                    <div className="text-text-secondary">
+                      Reason: {detail.my_participation.verification_note}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {!isJoined && isAuthenticated && (
+                <div className="space-y-2.5 pt-1">
+                  <p className="text-xs text-text-secondary">
+                    Enter a mobile number the administrator can use to contact you about your application.
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <Input
+                      label="Mobile Number (10 digits) *"
+                      placeholder="10-digit mobile number"
+                      value={mobileNumber}
+                      onChange={(e) => setMobileNumber(e.target.value.replace(/\D/g, "").slice(0, 10))}
+                      maxLength={10}
+                      inputMode="numeric"
+                      inputSize="md"
+                    />
+                  </div>
+                  <Input
+                    label="Note (Optional)"
+                    placeholder="Availability or brief note for admin"
+                    value={applyNote}
+                    onChange={(e) => setApplyNote(e.target.value)}
+                    maxLength={400}
+                    inputSize="md"
                   />
-                  <span>{t("comm.init.shareNameConsent")}</span>
-                </label>
+                  <label className="flex items-center gap-2 text-xs text-text-secondary cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={shareNamePublicly}
+                      onChange={(e) => setShareNamePublicly(e.target.checked)}
+                      className="rounded border-border"
+                    />
+                    <span>{t("comm.init.shareNameConsent")}</span>
+                  </label>
+                </div>
+              )}
+
+              {!isJoined && !isAuthenticated && (
+                <p className="text-xs text-text-secondary">
+                  {t("comm.init.loginToJoin")}
+                </p>
               )}
 
               <div className="flex flex-wrap items-center gap-2">
                 {!isJoined ? (
-                  <>
+                  !isAuthenticated ? (
                     <Button
                       variant="primary"
                       size="sm"
-                      loading={joinBusy}
                       onClick={() => {
-                        void handleJoin("volunteer");
+                        onClose();
+                        router.push("/login");
                       }}
                     >
-                      {t("comm.init.joinVolunteer")}
+                      Login to Join
                     </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      loading={joinBusy}
-                      onClick={() => {
-                        void handleJoin("supporter");
-                      }}
-                    >
-                      {t("comm.init.supportCampaign")}
-                    </Button>
-                  </>
+                  ) : (
+                    <>
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        loading={joinBusy}
+                        onClick={() => {
+                          void handleJoin("volunteer");
+                        }}
+                      >
+                        {isDeclined ? "Re-apply with ID" : t("comm.init.joinVolunteer")}
+                      </Button>
+                      {detail.type === "campaign" && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          loading={joinBusy}
+                          onClick={() => {
+                            void handleJoin("supporter");
+                          }}
+                        >
+                          {t("comm.init.supportCampaign")}
+                        </Button>
+                      )}
+                    </>
+                  )
                 ) : (
                   <Button
                     variant="outline"
                     size="sm"
                     loading={joinBusy}
-                    icon={<CheckCircle2 size={14} className="text-success" />}
+                    icon={
+                      isPendingApproval ? (
+                        <Clock size={14} className="text-warning" />
+                      ) : (
+                        <CheckCircle2 size={14} className="text-success" />
+                      )
+                    }
                     onClick={() => {
                       void handleWithdraw();
                     }}
                   >
-                    {t("comm.init.joinedWithdraw")}
+                    {isPendingApproval ? "Withdraw Application" : t("comm.init.joinedWithdraw")}
                   </Button>
                 )}
 

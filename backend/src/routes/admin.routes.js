@@ -7,7 +7,7 @@ const AdminController = require('../controllers/admin.controller');
 const { authenticate, authorize } = require('../middleware/auth');
 const validate = require('../middleware/validate');
 const { assignRules, resolveRules } = require('../validators/admin.validator');
-const { reviewNgoRules, moderateInitiativeRules } = require('../validators/initiative.validator');
+const { reviewNgoRules, moderateInitiativeRules, reviewParticipantRules } = require('../validators/initiative.validator');
 const { reviewFundraiserRules, collectFundraiserRules, fundraiserVisibilityRules } = require('../validators/fundraiser.validator');
 const { faceLimiter } = require('../middleware/rateLimiter');
 
@@ -40,6 +40,7 @@ router.get('/ngos', AdminController.listNgos);
 router.post('/ngos/:id/review', validate(reviewNgoRules), AdminController.reviewNgo);
 router.get('/initiatives', AdminController.listInitiatives);
 router.post('/initiatives/:id/moderate', validate(moderateInitiativeRules), AdminController.moderateInitiative);
+router.post('/initiatives/:id/participants/:participantId/review', validate(reviewParticipantRules), AdminController.reviewInitiativeParticipant);
 
 // Charity Funds & Verified Razorpay Donations
 router.get('/fundraisers', AdminController.listFundraisers);

@@ -200,6 +200,19 @@ export const adminService = {
     return res.data;
   },
 
+  async reviewInitiativeParticipant(
+    initiativeId: string,
+    participantId: string,
+    decision: "approved" | "rejected",
+    note?: string
+  ) {
+    const res = (await api.post(`/admin/initiatives/${initiativeId}/participants/${participantId}/review`, {
+      decision,
+      ...(note ? { note } : {}),
+    })) as ApiResponse<{ participant: unknown; initiative: CommunityInitiative }>;
+    return res.data;
+  },
+
   async listFundraisers(status?: string) {
     const qs = status ? `?status=${encodeURIComponent(status)}` : "";
     const res = (await api.get(`/admin/fundraisers${qs}`)) as ApiResponse<AdminFundraiser[]>;

@@ -107,6 +107,7 @@ export const initiativeService = {
     id: string,
     options: {
       participation_type?: "volunteer" | "supporter";
+      mobile_number: string;
       share_name_publicly?: boolean;
       note?: string;
     }

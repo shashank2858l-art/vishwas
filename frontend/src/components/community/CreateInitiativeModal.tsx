@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { MapPin, UploadCloud, Sparkles, Megaphone, Shield } from "lucide-react";
+import { MapPin, UploadCloud, Shield } from "lucide-react";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { Input, Textarea } from "@/components/ui/Input";
@@ -110,12 +110,12 @@ function CreateInitiativeForm({
 }: Omit<CreateInitiativeModalProps, "open">) {
   const { t } = useI18n();
   const [title, setTitle] = useState(editing?.title || "");
-  const [type, setType] = useState<InitiativeType>(editing?.type || "event");
+  const [type] = useState<InitiativeType>(editing?.type || "event");
   const [actionType, setActionType] = useState<InitiativeActionType>(editing?.action_type || "cleaning_drive");
   const [category, setCategory] = useState<InitiativeCategory>(editing?.category || "sanitation");
   const [relatedComplaintId, setRelatedComplaintId] = useState(editing?.related_complaint_id || defaultComplaintId || "");
   const [description, setDescription] = useState(editing?.description || "");
-  const [organizationName, setOrganizationName] = useState(editing?.organization_name || organization?.name || "");
+  const [organizationName, setOrganizationName] = useState(editing?.organization_name || organization?.name || "VISHWAS Civic Desk");
   const [objective, setObjective] = useState(editing?.objective || "");
   const [location, setLocation] = useState(editing?.location || "");
   const [latitude, setLatitude] = useState<string>(
@@ -137,11 +137,6 @@ function CreateInitiativeForm({
   const [peacefulPledge, setPeacefulPledge] = useState(true);
   const [savingMode, setSavingMode] = useState<"draft" | "publish" | null>(null);
   const [error, setError] = useState("");
-
-  const handleTypeChange = (nextType: InitiativeType) => {
-    setType(nextType);
-    setActionType(nextType === "event" ? "cleaning_drive" : "peaceful_march");
-  };
 
   const handleCaptureCoords = () => {
     if (!navigator.geolocation) return;
@@ -217,46 +212,6 @@ function CreateInitiativeForm({
             {error}
           </div>
         )}
-
-        {/* Initiative Type Selector */}
-        <div>
-          <label className="block text-sm font-medium text-text-secondary mb-2">
-            {t("comm.init.form.typeLabel")}
-          </label>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <button
-              type="button"
-              onClick={() => handleTypeChange("event")}
-              className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer ${
-                type === "event"
-                  ? "bg-accent/10 border-accent text-text-primary"
-                  : "bg-bg-surface border-border text-text-secondary hover:border-border-hover"
-              }`}
-            >
-              <div className="flex items-center gap-2 font-semibold text-sm">
-                <Sparkles size={16} className="text-accent" />
-                {t("comm.init.type.event")}
-              </div>
-              <p className="text-xs text-text-muted mt-1">{t("comm.init.typeDesc.event")}</p>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => handleTypeChange("campaign")}
-              className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer ${
-                type === "campaign"
-                  ? "bg-amber-500/10 border-amber-500 text-text-primary"
-                  : "bg-bg-surface border-border text-text-secondary hover:border-border-hover"
-              }`}
-            >
-              <div className="flex items-center gap-2 font-semibold text-sm">
-                <Megaphone size={16} className="text-amber-500" />
-                {t("comm.init.type.campaign")}
-              </div>
-              <p className="text-xs text-text-muted mt-1">{t("comm.init.typeDesc.campaign")}</p>
-            </button>
-          </div>
-        </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <Input

@@ -160,6 +160,9 @@ const participateRules = [
   body('participation_type')
     .optional()
     .isIn(PARTICIPATION_TYPES).withMessage('Participation type must be volunteer or supporter'),
+  body('mobile_number')
+    .customSanitizer((v) => String(v || '').replace(/[\s-]/g, '').replace(/^\+91/, ''))
+    .matches(/^\d{10}$/).withMessage('Valid 10-digit mobile number is required'),
   body('share_name_publicly')
     .optional()
     .isBoolean().withMessage('share_name_publicly must be true or false'),
@@ -167,6 +170,18 @@ const participateRules = [
     .optional({ nullable: true, checkFalsy: true })
     .trim()
     .isLength({ max: 300 }),
+];
+
+const reviewParticipantRules = [
+  param('id').isUUID().withMessage('Invalid initiative ID'),
+  param('participantId').isUUID().withMessage('Invalid applicant ID'),
+  body('decision')
+    .isIn(['approved', 'rejected'])
+    .withMessage('Decision must be approved or rejected'),
+  body('note')
+    .optional({ nullable: true, checkFalsy: true })
+    .trim()
+    .isLength({ max: 500 }).withMessage('Note must be at most 500 characters'),
 ];
 
 const createUpdateRules = [
@@ -224,6 +239,7 @@ module.exports = {
   updateInitiativeRules,
   uuidIdRule,
   participateRules,
+  reviewParticipantRules,
   createUpdateRules,
   completeInitiativeRules,
   reportInitiativeRules,

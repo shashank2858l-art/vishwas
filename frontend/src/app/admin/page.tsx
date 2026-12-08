@@ -35,6 +35,7 @@ import {
   ScanFace,
   Sparkles,
   Flag,
+  Plus,
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -44,6 +45,7 @@ import { Textarea } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
 import { Timeline, type TimelineStep } from "@/components/ui/Timeline";
 import { ProtectedRoute } from "@/components/layout/ProtectedRoute";
+import { CreateInitiativeModal } from "@/components/community/CreateInitiativeModal";
 import {
   adminService,
   type DashboardStats,
@@ -61,6 +63,7 @@ import type {
   ComplaintPriority,
   ComplaintStatus,
   CommunityInitiative,
+  InitiativeApplicantDetail,
 } from "@/lib/types";
 import { useI18n } from "@/lib/i18n/I18nContext";
 
@@ -101,6 +104,13 @@ function AdminDashboard() {
   const [charityActionBusyId, setCharityActionBusyId] = useState<string | null>(null);
   const [initModTarget, setInitModTarget] = useState<{ init: CommunityInitiative; decision: "rejected" | "flagged" } | null>(null);
   const [initModNote, setInitModNote] = useState("");
+  const [showCreateInitModal, setShowCreateInitModal] = useState(false);
+  const [participantReviewBusyId, setParticipantReviewBusyId] = useState<string | null>(null);
+  const [participantDisagreeTarget, setParticipantDisagreeTarget] = useState<{
+    initiative: CommunityInitiative;
+    applicant: InitiativeApplicantDetail;
+  } | null>(null);
+  const [participantDisagreeNote, setParticipantDisagreeNote] = useState("");
   const [charityTotal, setCharityTotal] = useState(0);
   const [assignees, setAssignees] = useState<Array<{ id: string; name: string; email: string; role: "admin" | "ngo" | "validator" }>>([]);
   const [loadingTimeline, setLoadingTimeline] = useState(false);
@@ -554,7 +564,17 @@ function AdminDashboard() {
             { id: 'pending' as const, label: t("admin.tab.pending"), icon: ShieldAlert },
             { id: 'critical' as const, label: t("admin.tab.critical"), icon: Zap },
             { id: 'rejected' as const, label: t("admin.tab.rejected"), icon: XCircle },
-            { id: 'initiatives' as const, label: `${t("admin.tab.initiatives")} (${initiatives.filter((i) => i.status === 'pending_review' || i.status === 'flagged').length})`, icon: Sparkles },
+            {
+              id: 'initiatives' as const,
+              label: `${t("admin.tab.initiatives")} (${
+                initiatives.filter((i) => i.status === 'pending_review' || i.status === 'flagged').length +
+                initiatives.reduce(
+                  (sum, i) => sum + (i.applicant_details?.filter((a) => a.status === 'pending_approval').length ?? 0),
+                  0
+                )
+              })`,
+              icon: Sparkles,
+            },
             { id: 'charity' as const, label: `${t("admin.tab.charity")} (${fundraisers.filter((f) => f.status === 'pending_approval' || f.status === 'goal_reached').length})`, icon: Heart },
           ].map(tab => (
             <Button
@@ -573,103 +593,264 @@ function AdminDashboard() {
         {/* INITIATIVES MODERATION QUEUE */}
         {activeTab === 'initiatives' && (
           <Card variant="outline" padding="none" className="overflow-hidden border-border/50 mb-6">
+            <div className="px-5 py-4 border-b border-border/40 bg-bg-surface flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="font-bold text-text-primary">{t("admin.tab.initiatives")}</h3>
+                <p className="text-xs text-text-muted mt-0.5">
+                  Create and publish community events directly to the Events feed, or moderate submissions.
+                </p>
+              </div>
+              <Button
+                variant="primary"
+                size="sm"
+                icon={<Plus size={14} />}
+                onClick={() => setShowCreateInitModal(true)}
+              >
+                {t("comm.init.createBtn")}
+              </Button>
+            </div>
             {initiatives.length === 0 ? (
               <div className="p-12 text-center text-text-muted text-sm">{t("admin.init.empty")}</div>
             ) : (
               <div className="divide-y divide-border/40">
-                {initiatives.map((init) => (
-                  <div key={init.id} className="p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                    <div className="space-y-1.5 min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Badge variant={init.type === "event" ? "accent" : "warning"}>
-                          {t(`comm.init.type.${init.type}`)}
-                        </Badge>
-                        <Badge
-                          variant={
-                            init.status === "approved"
-                              ? "success"
-                              : init.status === "pending_review"
-                                ? "warning"
-                                : init.status === "flagged" || init.status === "rejected"
-                                  ? "danger"
-                                  : "default"
-                          }
-                        >
-                          {t(`comm.init.status.${init.status}`)}
-                        </Badge>
-                        {init.reports && init.reports.length > 0 && (
-                          <Badge variant="danger" icon={<Flag size={11} />}>
-                            {t("admin.init.reportsCount", { count: init.reports.length })}
-                          </Badge>
-                        )}
-                      </div>
-                      <h4 className="font-semibold text-base text-text-primary">{init.title}</h4>
-                      <p className="text-sm text-text-secondary line-clamp-2">{init.description}</p>
-                      <div className="flex flex-wrap items-center gap-3 text-xs text-text-muted">
-                        <span>{init.organization?.name || init.organization_name}</span>
-                        <span>•</span>
-                        <span>{init.location}</span>
-                        <span>•</span>
-                        <span>{formatDateTime(init.starts_at)}</span>
-                        {init.related_complaint && (
-                          <>
+                {initiatives.map((init) => {
+                  const applicants = init.applicant_details || [];
+                  const pendingApplicantCount = applicants.filter((a) => a.status === "pending_approval").length;
+                  return (
+                    <div key={init.id} className="p-5 space-y-4">
+                      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                        <div className="space-y-1.5 min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Badge variant={init.type === "event" ? "accent" : "warning"}>
+                              {t(`comm.init.type.${init.type}`)}
+                            </Badge>
+                            <Badge
+                              variant={
+                                init.status === "approved"
+                                  ? "success"
+                                  : init.status === "pending_review"
+                                    ? "warning"
+                                    : init.status === "flagged" || init.status === "rejected"
+                                      ? "danger"
+                                      : "default"
+                              }
+                            >
+                              {t(`comm.init.status.${init.status}`)}
+                            </Badge>
+                            {init.reports && init.reports.length > 0 && (
+                              <Badge variant="danger" icon={<Flag size={11} />}>
+                                {t("admin.init.reportsCount", { count: init.reports.length })}
+                              </Badge>
+                            )}
+                            {pendingApplicantCount > 0 && (
+                              <Badge variant="warning" icon={<Users size={11} />}>
+                                {pendingApplicantCount} Citizen{pendingApplicantCount === 1 ? "" : "s"} Pending Verification
+                              </Badge>
+                            )}
+                          </div>
+                          <h4 className="font-semibold text-base text-text-primary">{init.title}</h4>
+                          <p className="text-sm text-text-secondary line-clamp-2">{init.description}</p>
+                          <div className="flex flex-wrap items-center gap-3 text-xs text-text-muted">
+                            <span>{init.organization?.name || init.organization_name}</span>
                             <span>•</span>
-                            <span className="text-accent font-medium">{init.related_complaint.complaint_code}</span>
-                          </>
+                            <span>{init.location}</span>
+                            <span>•</span>
+                            <span>{formatDateTime(init.starts_at)}</span>
+                            {init.related_complaint && (
+                              <>
+                                <span>•</span>
+                                <span className="text-accent font-medium">{init.related_complaint.complaint_code}</span>
+                              </>
+                            )}
+                          </div>
+                          {init.moderation_note && (
+                            <p className="text-xs text-warning">{init.moderation_note}</p>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          {init.status !== "approved" && (
+                            <Button
+                              variant="primary"
+                              size="sm"
+                              icon={<CheckCircle2 size={14} />}
+                              onClick={async () => {
+                                try {
+                                  await adminService.moderateInitiative(init.id, "approved");
+                                  await loadData();
+                                  setActionNotice({ type: "success", text: t("admin.init.approvedSuccess", { title: init.title }) });
+                                } catch (err) {
+                                  setActionNotice({ type: "error", text: err instanceof Error ? err.message : t("admin.init.moderateFailed") });
+                                }
+                              }}
+                            >
+                              {t("admin.approve")}
+                            </Button>
+                          )}
+                          {init.status !== "flagged" && (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              icon={<Flag size={14} />}
+                              onClick={() => {
+                                setInitModTarget({ init, decision: "flagged" });
+                                setInitModNote("");
+                              }}
+                            >
+                              {t("admin.init.flagBtn")}
+                            </Button>
+                          )}
+                          {init.status !== "rejected" && (
+                            <Button
+                              variant="danger"
+                              size="sm"
+                              icon={<XCircle size={14} />}
+                              onClick={() => {
+                                setInitModTarget({ init, decision: "rejected" });
+                                setInitModNote("");
+                              }}
+                            >
+                              {t("admin.reject")}
+                            </Button>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Citizen Applicants & Identity Verification */}
+                      <div className="rounded-xl border border-border/60 bg-bg-surface/70 p-4 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-text-secondary">
+                            <Users size={14} className="text-accent" />
+                            <span>Citizen Applications ({applicants.length})</span>
+                          </div>
+                          <span className="text-xs text-text-muted">
+                            Review the application and contact details before approving participation.
+                          </span>
+                        </div>
+
+                        {applicants.length === 0 ? (
+                          <p className="text-xs text-text-muted">No citizen applications submitted yet for this event.</p>
+                        ) : (
+                          <div className="space-y-2.5">
+                            {applicants.map((applicant) => {
+                              const isBusy = participantReviewBusyId === applicant.id;
+                              return (
+                                <div
+                                  key={applicant.id}
+                                  className="p-3 rounded-lg border border-border/60 bg-bg-elevated flex flex-col md:flex-row md:items-center justify-between gap-3"
+                                >
+                                  <div className="space-y-1.5 min-w-0">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <span className="font-semibold text-sm text-text-primary">
+                                        {applicant.applicant_name || "Citizen"}
+                                      </span>
+                                      <Badge
+                                        variant={
+                                          applicant.status === "approved" || applicant.status === "attended" || applicant.status === "registered"
+                                            ? "success"
+                                            : applicant.status === "pending_approval"
+                                              ? "warning"
+                                              : "danger"
+                                        }
+                                      >
+                                        {applicant.status === "pending_approval"
+                                          ? "Pending Verification"
+                                          : applicant.status === "rejected"
+                                            ? "Disagreed"
+                                            : "Approved"}
+                                      </Badge>
+                                      <span className="text-xs text-text-muted capitalize">
+                                        Role: {applicant.participation_type}
+                                      </span>
+                                    </div>
+
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-4 gap-y-1 text-xs">
+                                      <div>
+                                        <span className="text-text-muted">Email: </span>
+                                        <span className="text-text-primary break-all">
+                                          {applicant.applicant_email || "—"}
+                                        </span>
+                                      </div>
+                                      <div>
+                                        <span className="text-text-muted">Mobile: </span>
+                                        <span className="font-mono font-semibold text-text-primary">
+                                          {applicant.mobile_number || "Not provided"}
+                                        </span>
+                                      </div>
+                                      <div>
+                                        <span className="text-text-muted">Applied: </span>
+                                        <span className="text-text-secondary">
+                                          {formatDateTime(applicant.applied_at)}
+                                        </span>
+                                      </div>
+                                    </div>
+
+                                    {applicant.note && (
+                                      <p className="text-xs text-text-secondary">
+                                        <span className="text-text-muted">Citizen Note: </span>
+                                        {applicant.note}
+                                      </p>
+                                    )}
+                                    {applicant.verification_note && (
+                                      <p className="text-xs text-warning">
+                                        <span className="font-medium">Admin Note: </span>
+                                        {applicant.verification_note}
+                                      </p>
+                                    )}
+                                  </div>
+
+                                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                                    {applicant.status !== "approved" && (
+                                      <Button
+                                        variant="primary"
+                                        size="sm"
+                                        loading={isBusy}
+                                        icon={<ShieldCheck size={14} />}
+                                        onClick={async () => {
+                                          setParticipantReviewBusyId(applicant.id);
+                                          try {
+                                            await adminService.reviewInitiativeParticipant(init.id, applicant.id, "approved");
+                                            await loadData();
+                                            setActionNotice({
+                                              type: "success",
+                                              text: `Verified & approved ${applicant.applicant_name || "citizen"} for "${init.title}".`,
+                                            });
+                                          } catch (err) {
+                                            setActionNotice({
+                                              type: "error",
+                                              text: err instanceof Error ? err.message : "Could not approve citizen application.",
+                                            });
+                                          } finally {
+                                            setParticipantReviewBusyId(null);
+                                          }
+                                        }}
+                                      >
+                                        Verify &amp; Approve
+                                      </Button>
+                                    )}
+                                    {applicant.status !== "rejected" && (
+                                      <Button
+                                        variant="danger"
+                                        size="sm"
+                                        disabled={isBusy}
+                                        icon={<XCircle size={14} />}
+                                        onClick={() => {
+                                          setParticipantDisagreeTarget({ initiative: init, applicant });
+                                          setParticipantDisagreeNote(applicant.verification_note || "");
+                                        }}
+                                      >
+                                        Disagree
+                                      </Button>
+                                    )}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
                         )}
                       </div>
-                      {init.moderation_note && (
-                        <p className="text-xs text-warning">{init.moderation_note}</p>
-                      )}
                     </div>
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      {init.status !== "approved" && (
-                        <Button
-                          variant="primary"
-                          size="sm"
-                          icon={<CheckCircle2 size={14} />}
-                          onClick={async () => {
-                            try {
-                              await adminService.moderateInitiative(init.id, "approved");
-                              await loadData();
-                              setActionNotice({ type: "success", text: t("admin.init.approvedSuccess", { title: init.title }) });
-                            } catch (err) {
-                              setActionNotice({ type: "error", text: err instanceof Error ? err.message : t("admin.init.moderateFailed") });
-                            }
-                          }}
-                        >
-                          {t("admin.approve")}
-                        </Button>
-                      )}
-                      {init.status !== "flagged" && (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          icon={<Flag size={14} />}
-                          onClick={() => {
-                            setInitModTarget({ init, decision: "flagged" });
-                            setInitModNote("");
-                          }}
-                        >
-                          {t("admin.init.flagBtn")}
-                        </Button>
-                      )}
-                      {init.status !== "rejected" && (
-                        <Button
-                          variant="danger"
-                          size="sm"
-                          icon={<XCircle size={14} />}
-                          onClick={() => {
-                            setInitModTarget({ init, decision: "rejected" });
-                            setInitModNote("");
-                          }}
-                        >
-                          {t("admin.reject")}
-                        </Button>
-                      )}
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </Card>
@@ -1522,6 +1703,112 @@ function AdminDashboard() {
               </Button>
               <Button type="submit" variant="danger" size="sm" disabled={initModNote.trim().length < 5}>
                 {t("common.submit")}
+              </Button>
+            </div>
+          </form>
+        </Modal>
+
+        {/* Create Event / Initiative Modal */}
+        <CreateInitiativeModal
+          open={showCreateInitModal}
+          onClose={() => setShowCreateInitModal(false)}
+          organization={null}
+          availableComplaints={complaints}
+          onSaved={(saved) => {
+            void loadData();
+            setActionNotice({
+              type: "success",
+              text:
+                saved.status === "draft"
+                  ? t("comm.init.savedDraftNotice")
+                  : t("comm.init.approvedLiveNotice"),
+            });
+          }}
+        />
+
+        {/* Disagree Citizen Application Modal */}
+        <Modal
+          open={Boolean(participantDisagreeTarget)}
+          onClose={() => {
+            setParticipantDisagreeTarget(null);
+            setParticipantDisagreeNote("");
+          }}
+          title={
+            participantDisagreeTarget
+              ? `Disagree Application: ${participantDisagreeTarget.applicant.applicant_name || "Citizen"}`
+              : "Disagree Application"
+          }
+          size="sm"
+        >
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!participantDisagreeTarget) return;
+              const { initiative, applicant } = participantDisagreeTarget;
+              setParticipantReviewBusyId(applicant.id);
+              try {
+                await adminService.reviewInitiativeParticipant(
+                  initiative.id,
+                  applicant.id,
+                  "rejected",
+                  participantDisagreeNote.trim() || undefined
+                );
+                setParticipantDisagreeTarget(null);
+                setParticipantDisagreeNote("");
+                await loadData();
+                setActionNotice({
+                  type: "success",
+                  text: `Disagreed ${applicant.applicant_name || "citizen"} application for "${initiative.title}".`,
+                });
+              } catch (err) {
+                setActionNotice({
+                  type: "error",
+                  text: err instanceof Error ? err.message : "Could not disagree application.",
+                });
+              } finally {
+                setParticipantReviewBusyId(null);
+              }
+            }}
+            className="space-y-4"
+          >
+            {participantDisagreeTarget && (
+              <div className="p-3 rounded-lg bg-bg-surface border border-border text-xs space-y-1">
+                <div>
+                  <span className="text-text-muted">Event: </span>
+                  <span className="font-medium text-text-primary">{participantDisagreeTarget.initiative.title}</span>
+                </div>
+                <div>
+                  <span className="text-text-muted">Mobile: </span>
+                  <span className="font-mono text-text-primary">{participantDisagreeTarget.applicant.mobile_number || "Not provided"}</span>
+                </div>
+              </div>
+            )}
+            <Textarea
+              label="Verification Note / Reason (Optional)"
+              placeholder="e.g., The applicant could not be reached at the supplied mobile number..."
+              value={participantDisagreeNote}
+              onChange={(e) => setParticipantDisagreeNote(e.target.value)}
+              className="min-h-[84px]"
+            />
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  setParticipantDisagreeTarget(null);
+                  setParticipantDisagreeNote("");
+                }}
+              >
+                {t("common.cancel")}
+              </Button>
+              <Button
+                type="submit"
+                variant="danger"
+                size="sm"
+                loading={Boolean(participantReviewBusyId)}
+              >
+                Confirm Disagree
               </Button>
             </div>
           </form>

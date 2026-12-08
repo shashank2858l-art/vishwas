@@ -205,8 +205,14 @@ CREATE TABLE IF NOT EXISTS public.initiative_participants (
   user_id UUID NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
   participation_type TEXT NOT NULL DEFAULT 'volunteer'
     CHECK (participation_type IN ('volunteer', 'supporter')),
-  status TEXT NOT NULL DEFAULT 'registered'
-    CHECK (status IN ('registered', 'withdrawn', 'attended')),
+  status TEXT NOT NULL DEFAULT 'pending_approval'
+    CHECK (status IN ('pending_approval', 'approved', 'rejected', 'registered', 'withdrawn', 'attended')),
+  applicant_name TEXT,
+  applicant_email TEXT,
+  mobile_number TEXT,
+  verification_note TEXT,
+  reviewed_by UUID REFERENCES public.users(id) ON DELETE SET NULL,
+  reviewed_at TIMESTAMPTZ,
   share_name_publicly BOOLEAN NOT NULL DEFAULT true,
   note TEXT,
   created_at TIMESTAMPTZ DEFAULT NOW(),

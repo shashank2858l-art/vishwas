@@ -22,6 +22,7 @@ import { useI18n } from "@/lib/i18n/I18nContext";
 
 interface InitiativeCardProps {
   initiative: CommunityInitiative;
+  isAuthenticated?: boolean;
   onViewDetails: (initiative: CommunityInitiative) => void;
   onJoinOrSupport: (initiative: CommunityInitiative) => void;
   onWithdraw?: (initiative: CommunityInitiative) => void;
@@ -46,6 +47,7 @@ const STATUS_BADGE_MAP: Record<
 
 export function InitiativeCard({
   initiative,
+  isAuthenticated = true,
   onViewDetails,
   onJoinOrSupport,
   onWithdraw,
@@ -55,7 +57,11 @@ export function InitiativeCard({
   busyId,
 }: InitiativeCardProps) {
   const { t, formatDateTime, formatNumber } = useI18n();
-  const isJoined = Boolean(initiative.my_participation && initiative.my_participation.status !== "withdrawn");
+  const myStatus = initiative.my_participation?.status;
+  const isPendingApproval = myStatus === "pending_approval";
+  const isDeclined = myStatus === "rejected";
+  const isApprovedJoined = myStatus === "approved" || myStatus === "registered" || myStatus === "attended";
+  const isJoined = isPendingApproval || isApprovedJoined;
   const isBusy = busyId === initiative.id;
   const isFull =
     initiative.type === "event" &&
@@ -196,6 +202,31 @@ export function InitiativeCard({
       )}
 
       {/* Actions */}
+      {isPendingApproval && (
+        <div className="px-3 py-2 rounded-lg bg-warning/10 border border-warning/30 text-xs text-warning flex items-center gap-2">
+          <Clock size={14} className="shrink-0" />
+          <span>Pending Admin Verification — your mobile details are under review.</span>
+        </div>
+      )}
+
+      {isApprovedJoined && (
+        <div className="px-3 py-2 rounded-lg bg-success/10 border border-success/30 text-xs text-success flex items-center gap-2">
+          <CheckCircle2 size={14} className="shrink-0" />
+          <span>Verified &amp; Approved — your spot in this event is confirmed.</span>
+        </div>
+      )}
+
+      {isDeclined && (
+        <div className="px-3 py-2 rounded-lg bg-danger/10 border border-danger/30 text-xs text-danger space-y-0.5">
+          <div className="font-medium">Application Disagreed by Admin</div>
+          {initiative.my_participation?.verification_note && (
+            <div className="text-text-secondary">
+              Reason: {initiative.my_participation.verification_note}
+            </div>
+          )}
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/60">
         <div className="flex flex-wrap items-center gap-2">
           <Button
@@ -213,9 +244,13 @@ export function InitiativeCard({
               loading={isBusy}
               onClick={() => onJoinOrSupport(initiative)}
             >
-              {initiative.type === "event"
-                ? t("comm.init.joinVolunteer")
-                : t("comm.init.supportCampaign")}
+              {!isAuthenticated
+                ? "Login to Join"
+                : isDeclined
+                  ? "Re-apply with ID"
+                  : initiative.type === "event"
+                    ? t("comm.init.joinVolunteer")
+                    : t("comm.init.supportCampaign")}
             </Button>
           )}
 
@@ -224,10 +259,16 @@ export function InitiativeCard({
               variant="outline"
               size="sm"
               loading={isBusy}
-              icon={<CheckCircle2 size={14} className="text-success" />}
+              icon={
+                isPendingApproval ? (
+                  <Clock size={14} className="text-warning" />
+                ) : (
+                  <CheckCircle2 size={14} className="text-success" />
+                )
+              }
               onClick={() => onWithdraw(initiative)}
             >
-              {t("comm.init.joinedWithdraw")}
+              {isPendingApproval ? "Withdraw Application" : t("comm.init.joinedWithdraw")}
             </Button>
           )}
 

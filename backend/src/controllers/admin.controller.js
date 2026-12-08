@@ -187,6 +187,22 @@ const AdminController = {
     }
   },
 
+  async reviewInitiativeParticipant(req, res, next) {
+    try {
+      const { decision, note } = req.body;
+      const result = await InitiativeService.adminReviewParticipant(
+        req.params.id,
+        req.params.participantId,
+        decision,
+        note,
+        req.user.id
+      );
+      return sendSuccess(res, result, `Applicant ${decision}`);
+    } catch (err) {
+      next(err);
+    }
+  },
+
   async listFundraisers(req, res, next) {
     try {
       const filters = {};

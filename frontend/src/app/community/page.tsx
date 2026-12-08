@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback, useMemo } from "react";
+import { useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Users,
@@ -18,7 +19,6 @@ import {
   Eye,
   Sparkles,
   Plus,
-  ShieldCheck,
   Bell,
   Navigation,
   Building2,
@@ -44,7 +44,7 @@ import { Input, Textarea } from "@/components/ui/Input";
 import { InitiativeCard } from "@/components/community/InitiativeCard";
 import { InitiativeDetailModal } from "@/components/community/InitiativeDetailModal";
 import { CreateInitiativeModal } from "@/components/community/CreateInitiativeModal";
-import { NgoVerificationModal } from "@/components/community/NgoVerificationModal";
+import { ApplyEventModal } from "@/components/community/ApplyEventModal";
 import { CATEGORIES } from "@/lib/constants";
 import { useI18n } from "@/lib/i18n/I18nContext";
 import { useAuth } from "@/lib/auth/AuthContext";
@@ -197,10 +197,11 @@ function TopIssueRow({
 /* ============================================
    MAIN COMMUNITY PAGE
    ============================================ */
-type CommunityTab = "issues" | "events" | "campaigns" | "participation";
+type CommunityTab = "issues" | "events" | "participation";
 type InitiativeStatusFilter = "all" | "upcoming" | "active" | "completed";
 
 export default function CommunityFeedPage() {
+  const router = useRouter();
   const { user, isAuthenticated, isAdmin } = useAuth();
   const [complaints, setComplaints] = useState<Complaint[]>([]);
   const [initiatives, setInitiatives] = useState<CommunityInitiative[]>([]);
@@ -229,9 +230,9 @@ export default function CommunityFeedPage() {
 
   // Modals & action busy states
   const [detailInitiativeId, setDetailInitiativeId] = useState<string | null>(null);
+  const [applyTarget, setApplyTarget] = useState<CommunityInitiative | null>(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [editingInitiative, setEditingInitiative] = useState<CommunityInitiative | null>(null);
-  const [showNgoModal, setShowNgoModal] = useState(false);
   const [reportTarget, setReportTarget] = useState<CommunityInitiative | null>(null);
   const [reportReason, setReportReason] = useState("");
   const [reportDetails, setReportDetails] = useState("");
@@ -433,7 +434,7 @@ export default function CommunityFeedPage() {
   }, [initiatives]);
 
   const filteredInitiatives = useMemo(() => {
-    const targetType = activeTab === "events" ? "event" : activeTab === "campaigns" ? "campaign" : null;
+    const targetType = activeTab === "events" ? "event" : null;
 
     return initiatives.filter((item) => {
       if (targetType && item.type !== targetType) return false;
@@ -466,9 +467,8 @@ export default function CommunityFeedPage() {
     () => initiatives.filter((i) => i.type === "event").length,
     [initiatives]
   );
-  const campaignsCount = useMemo(
-    () => initiatives.filter((i) => i.type === "campaign").length,
-    [initiatives]
+  const showMyParticipationTab = Boolean(
+    isAuthenticated && (myParticipation.length > 0 || myCreatedInitiatives.length > 0 || myNotifications.length > 0)
   );
 
   const handleToggleNearby = () => {
@@ -503,34 +503,25 @@ export default function CommunityFeedPage() {
       }
       return updated.status === "approved" || updated.status === "completed" ? [updated, ...prev] : prev;
     });
+    const isJoinedNow = Boolean(updated.my_participation && updated.my_participation.status !== "withdrawn");
+    setMyParticipation((prev) => {
+      const without = prev.filter((item) => item.id !== updated.id);
+      const next = isJoinedNow ? [updated, ...without] : without;
+      if (!isJoinedNow && activeTab === "participation" && next.length === 0 && myCreatedInitiatives.length === 0 && myNotifications.length === 0) {
+        setActiveTab("events");
+      }
+      return next;
+    });
     void loadUserCivicData();
   };
 
-  const handleJoinOrSupport = async (initiative: CommunityInitiative) => {
+  const handleJoinOrSupport = (initiative: CommunityInitiative) => {
     if (!isAuthenticated) {
-      setActionNotice({ type: "error", text: t("comm.init.loginToJoin") });
+      router.push("/login");
       return;
     }
-    setBusyInitiativeId(initiative.id);
     setActionNotice(null);
-    try {
-      const res = await initiativeService.participate(initiative.id, {
-        participation_type: initiative.type === "campaign" ? "supporter" : "volunteer",
-        share_name_publicly: true,
-      });
-      handleSyncInitiative(res.initiative);
-      setActionNotice({
-        type: "success",
-        text: t("comm.init.joinedConfirm", { title: res.confirmation.initiative_title }),
-      });
-    } catch (err) {
-      setActionNotice({
-        type: "error",
-        text: err instanceof Error ? err.message : t("comm.init.joinError"),
-      });
-    } finally {
-      setBusyInitiativeId(null);
-    }
+    setApplyTarget(initiative);
   };
 
   const handleWithdrawInitiative = async (initiative: CommunityInitiative) => {
@@ -693,8 +684,9 @@ export default function CommunityFeedPage() {
             {[
               { id: "issues" as const, label: t("comm.tab.issues"), count: complaints.length, icon: Megaphone },
               { id: "events" as const, label: t("comm.tab.events"), count: eventsCount, icon: Sparkles },
-              { id: "campaigns" as const, label: t("comm.tab.campaigns"), count: campaignsCount, icon: Users },
-              { id: "participation" as const, label: t("comm.tab.participation"), count: myParticipation.length, icon: CalendarCheck },
+              ...(showMyParticipationTab
+                ? [{ id: "participation" as const, label: t("comm.tab.participation"), count: myParticipation.length, icon: CalendarCheck }]
+                : []),
             ].map((tab) => {
               const Icon = tab.icon;
               const isActive = activeTab === tab.id;
@@ -721,8 +713,8 @@ export default function CommunityFeedPage() {
             })}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {canCreateInitiative ? (
+          {canCreateInitiative && (
+            <div className="flex flex-wrap items-center gap-2">
               <Button
                 variant="primary"
                 size="sm"
@@ -734,25 +726,8 @@ export default function CommunityFeedPage() {
               >
                 {t("comm.init.createBtn")}
               </Button>
-            ) : (
-              <Button
-                variant="outline"
-                size="sm"
-                icon={<ShieldCheck size={15} className="text-accent" />}
-                onClick={() => {
-                  if (!isAuthenticated) {
-                    setActionNotice({ type: "error", text: t("comm.ngo.loginRequired") });
-                    return;
-                  }
-                  setShowNgoModal(true);
-                }}
-              >
-                {ngoOrg
-                  ? t(`comm.ngo.btnStatus.${ngoOrg.verification_status}`)
-                  : t("comm.ngo.applyBtn")}
-              </Button>
-            )}
-          </div>
+            </div>
+          )}
         </div>
 
         {actionNotice && (
@@ -802,7 +777,7 @@ export default function CommunityFeedPage() {
                 )}
               </div>
 
-              {(activeTab === "events" || activeTab === "campaigns") && (
+              {activeTab === "events" && (
                 <div className="flex flex-wrap items-center gap-2">
                   <Button
                     type="button"
@@ -906,23 +881,14 @@ export default function CommunityFeedPage() {
           </motion.div>
         )}
 
-        {/* TAB CONTENT: VOLUNTEER EVENTS OR CIVIC CAMPAIGNS */}
-        {(activeTab === "events" || activeTab === "campaigns") && (
+        {/* TAB CONTENT: EVENTS */}
+        {activeTab === "events" && (
           <div className="space-y-6">
-            {activeTab === "campaigns" && (
-              <div className="rounded-2xl bg-amber-500/5 border border-amber-500/20 p-4 text-xs sm:text-sm text-text-secondary">
-                <p className="font-semibold text-amber-600 dark:text-amber-400 mb-1">
-                  {t("comm.init.peacefulBannerTitle")}
-                </p>
-                <p>{t("comm.init.peacefulBannerDesc")}</p>
-              </div>
-            )}
-
             {filteredInitiatives.length === 0 ? (
               <Card variant="outline" padding="lg" className="text-center py-14">
                 <Sparkles size={32} className="text-text-muted mx-auto mb-3" />
                 <h3 className="text-lg font-bold text-text-primary mb-1">
-                  {activeTab === "events" ? t("comm.init.emptyEventsTitle") : t("comm.init.emptyCampaignsTitle")}
+                  {t("comm.init.emptyEventsTitle")}
                 </h3>
                 <p className="text-sm text-text-muted max-w-md mx-auto">
                   {t("comm.init.emptyDesc")}
@@ -934,6 +900,7 @@ export default function CommunityFeedPage() {
                   <InitiativeCard
                     key={init.id}
                     initiative={init}
+                    isAuthenticated={isAuthenticated}
                     busyId={busyInitiativeId}
                     onViewDetails={(item) => setDetailInitiativeId(item.id)}
                     onJoinOrSupport={handleJoinOrSupport}
@@ -1328,6 +1295,19 @@ export default function CommunityFeedPage() {
         onUpdated={handleSyncInitiative}
       />
 
+      <ApplyEventModal
+        open={Boolean(applyTarget)}
+        initiative={applyTarget}
+        onClose={() => setApplyTarget(null)}
+        onApplied={(updated, title) => {
+          handleSyncInitiative(updated);
+          setActionNotice({
+            type: "success",
+            text: `Application submitted for "${title}". Waiting for Admin identity verification.`,
+          });
+        }}
+      />
+
       <CreateInitiativeModal
         open={showCreateModal}
         onClose={() => {
@@ -1348,16 +1328,6 @@ export default function CommunityFeedPage() {
                   ? t("comm.init.approvedLiveNotice")
                   : t("comm.init.publishedNotice"),
           });
-        }}
-      />
-
-      <NgoVerificationModal
-        open={showNgoModal}
-        onClose={() => setShowNgoModal(false)}
-        existingOrg={ngoOrg}
-        onSuccess={(org) => {
-          setNgoOrg(org);
-          setActionNotice({ type: "success", text: t("comm.ngo.submittedNotice") });
         }}
       />
 
