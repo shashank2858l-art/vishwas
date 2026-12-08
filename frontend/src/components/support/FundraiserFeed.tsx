@@ -55,6 +55,7 @@ interface PendingCheckout {
   title: string;
   token: string;
   owner: string;
+  testAmount?: number;
 }
 
 interface RazorpayVerifyResponse {
@@ -85,6 +86,7 @@ declare global {
   }
 }
 
+const testCheckoutEnabled = process.env.NEXT_PUBLIC_RAZORPAY_MODE === "test";
 const pendingCheckoutKey = "vishwas-pending-razorpay-checkout";
 
 function readPendingCheckout(): PendingCheckout | null {
@@ -182,14 +184,26 @@ export function FundraiserFeed({
     return () => clearTimeout(timer);
   }, [fetchFundraisers]);
 
-  const completeDonation = async (result: RazorpayVerifyResponse, token?: string) => {
-    const { amount, razorpay_payment_id: paymentId, payment_status: status } = result.donation;
+  const finishCheckout = (token?: string) => {
     if (token) {
       if (readPendingCheckout()?.token === token) sessionStorage.removeItem(pendingCheckoutKey);
       setPendingCheckout(checkout => checkout?.token === token ? null : checkout);
     }
     setSelectedCampaign(null);
     setDonationAmount("100");
+    setDonateError("");
+    setRecoveryError("");
+  };
+
+  const completeTestPayment = (amount: number, token?: string) => {
+    if (!testCheckoutEnabled || donating || verifying || !Number.isSafeInteger(amount) || amount < 1 || amount > 10_000_000) return;
+    finishCheckout(token);
+    setNotice(`Test payment completed (${formatCurrency(amount)}). No money was transferred.`);
+  };
+
+  const completeDonation = async (result: RazorpayVerifyResponse, token?: string) => {
+    const { amount, razorpay_payment_id: paymentId, payment_status: status } = result.donation;
+    finishCheckout(token);
     setNotice(
       status === "test_verified"
         ? `Test payment verified (${formatCurrency(amount)} • Payment ID: ${paymentId}). No money was collected.`
@@ -240,7 +254,7 @@ export function FundraiserFeed({
         throw new Error("Razorpay payment gateway is not configured on the server yet.");
       }
 
-      if (order.key_id.startsWith("rzp_test_") && process.env.NEXT_PUBLIC_RAZORPAY_MODE !== "test") {
+      if (order.key_id.startsWith("rzp_test_") && !testCheckoutEnabled) {
         throw new Error("Test checkout is unavailable on this deployment.");
       }
 
@@ -249,6 +263,7 @@ export function FundraiserFeed({
         const checkout = {
           fundraiserId: campaignSnapshot.id, title: campaignSnapshot.title,
           token: order.recovery_token, owner: checkoutOwner,
+          testAmount: order.key_id.startsWith("rzp_test_") ? order.amount / 100 : undefined,
         };
         setPendingCheckout(checkout);
         try {
@@ -330,6 +345,7 @@ export function FundraiserFeed({
     }
   };
 
+  const savedTestAmount = recoverableCheckout?.testAmount;
   const recoveryPanel = recoverableCheckout && (
     <div className="space-y-2 rounded-xl border border-border bg-bg-surface p-4">
       <p className="text-sm text-text-secondary">
@@ -339,6 +355,12 @@ export function FundraiserFeed({
         onClick={() => { void recoverPayment(); }}>
         Payment completed
       </Button>
+      {testCheckoutEnabled && !selectedCampaign && typeof savedTestAmount === "number" && (
+        <Button variant="outline" size="sm" disabled={donating || verifying}
+          onClick={() => completeTestPayment(savedTestAmount, recoverableCheckout.token)}>
+          Complete test payment
+        </Button>
+      )}
       {recoveryError && <p role="alert" className="text-sm text-danger">{recoveryError}</p>}
     </div>
   );
@@ -589,7 +611,7 @@ export function FundraiserFeed({
                 <div className="rounded-xl bg-bg-surface border border-border px-3.5 py-2.5 text-xs text-text-secondary flex items-center gap-2">
                   <ShieldCheck size={16} className="text-success shrink-0" />
                   <span>
-                    {process.env.NEXT_PUBLIC_RAZORPAY_MODE === "test"
+                    {testCheckoutEnabled
                       ? "Razorpay test mode. Test payments do not count toward fundraiser totals."
                       : "Payments of ₹1 or more are verified through Razorpay."}
                     {!user && " Sign in to track your contributions in My Donations."}
@@ -597,6 +619,22 @@ export function FundraiserFeed({
                 </div>
 
                 {recoverableCheckout?.fundraiserId === selectedCampaign.id && recoveryPanel}
+
+                {testCheckoutEnabled && (
+                  <div className="space-y-2">
+                    <Button variant="outline" className="w-full" type="button"
+                      disabled={donating || verifying || !Number.isSafeInteger(Number(donationAmount)) ||
+                        Number(donationAmount) < 1 || Number(donationAmount) > 10_000_000}
+                      onClick={() => {
+                        const checkout = recoverableCheckout?.fundraiserId === selectedCampaign.id ? recoverableCheckout : null;
+                        completeTestPayment(checkout?.testAmount ?? Number(donationAmount),
+                          checkout?.testAmount === undefined ? undefined : checkout.token);
+                      }}>
+                      Complete test payment
+                    </Button>
+                    <p className="text-xs text-text-secondary">Simulate a successful checkout without scanning or sending money.</p>
+                  </div>
+                )}
 
                 <div className="flex gap-3">
                   <Button
