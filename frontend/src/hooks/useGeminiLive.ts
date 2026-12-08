@@ -149,22 +149,20 @@ export function useGeminiLive(): UseGeminiLiveReturn {
 
 
 
-  /* Parse structured result from AI text */
-  const tryParseStructured = useCallback((text: string) => {
-    const jsonMatch = text.match(/```json\s*([\s\S]*?)\s*```/);
-    if (jsonMatch) {
-      try {
-        const parsed = JSON.parse(jsonMatch[1]);
-        setStructuredResult(parsed as StructuredComplaint);
-        setStatus("done");
-        cleanup();
-        return true;
-      } catch {
-        // JSON parse failed, continue conversation
+  /* Helper to append transcript cleanly without duplicating turns */
+  const appendTranscriptChunk = useCallback((role: "user" | "ai", chunk: string) => {
+    const cleanChunk = chunk.replace(/```json[\s\S]*?```/gi, "");
+    if (!cleanChunk) return;
+    setTranscript((prev) => {
+      const last = prev[prev.length - 1];
+      if (last && last.role === role) {
+        return [...prev.slice(0, -1), { role, text: last.text + cleanChunk }];
       }
-    }
-    return false;
-  }, [cleanup]);
+      const trimmed = cleanChunk.trimStart();
+      if (!trimmed) return prev;
+      return [...prev, { role, text: trimmed }];
+    });
+  }, []);
 
   /* Start microphone capture — stored as ref to avoid hook dep issues */
   const startMicrophoneRef = useRef(async (ws: WebSocket) => {
@@ -188,7 +186,7 @@ export function useGeminiLive(): UseGeminiLiveReturn {
           const base64 = float32ToBase64PCM16(event.data.data);
           ws.send(JSON.stringify({
             realtimeInput: {
-              mediaChunks: [{ mimeType: "audio/pcm;rate=16000", data: base64 }],
+              audio: { mimeType: "audio/pcm;rate=16000", data: base64 },
             },
           }));
         }
@@ -220,14 +218,21 @@ export function useGeminiLive(): UseGeminiLiveReturn {
     }
 
     try {
-      const model = "gemini-2.5-flash-native-audio-preview-12-2025";
-      const wsUrl = `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContent?key=${apiKey}`;
+      // Pre-warm audio playback context inside user-initiated start flow
+      if (!playbackCtxRef.current || playbackCtxRef.current.state === "closed") {
+        playbackCtxRef.current = new AudioContext({ sampleRate: 24000 });
+        nextPlayTimeRef.current = playbackCtxRef.current.currentTime;
+      } else if (playbackCtxRef.current.state === "suspended") {
+        void playbackCtxRef.current.resume();
+      }
+
+      const model = "gemini-3.1-flash-live-preview";
+      const wsUrl = `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${apiKey}`;
 
       const ws = new WebSocket(wsUrl);
       wsRef.current = ws;
 
       ws.onopen = () => {
-        console.log("WebSocket opened, sending setup...");
         ws.send(JSON.stringify({
           setup: {
             model: `models/${model}`,
@@ -239,6 +244,8 @@ export function useGeminiLive(): UseGeminiLiveReturn {
                 }
               }
             },
+            inputAudioTranscription: {},
+            outputAudioTranscription: {},
             systemInstruction: {
               parts: [{ text: SYSTEM_PROMPT(language) }],
             },
@@ -263,31 +270,33 @@ export function useGeminiLive(): UseGeminiLiveReturn {
           if (msg.setupComplete) {
             setStatus("greeting");
             ws.send(JSON.stringify({
-              clientContent: {
-                turns: [{ role: "user", parts: [{ text: `Say EXACTLY this phrase in ${language} and absolutely nothing else: "${greeting}". Then wait for me.` }] }],
-                turnComplete: true,
+              realtimeInput: {
+                text: `Say EXACTLY this phrase in ${language} and absolutely nothing else: "${greeting}". Then wait for me.`,
               },
             }));
-            setTimeout(() => startMicrophoneRef.current(ws), 500);
+            setTimeout(() => startMicrophoneRef.current(ws), 150);
             return;
           }
 
           if (msg.serverContent) {
+            const inputChunk = msg.serverContent?.inputTranscription?.text;
+            if (typeof inputChunk === "string" && inputChunk) {
+              appendTranscriptChunk("user", inputChunk);
+            }
+
+            const outputChunk = msg.serverContent?.outputTranscription?.text;
+            if (typeof outputChunk === "string" && outputChunk) {
+              aiTextBuffer.current += outputChunk;
+              appendTranscriptChunk("ai", outputChunk);
+              setStatus("ai_speaking");
+            }
+
             const parts = msg.serverContent?.modelTurn?.parts;
             if (parts) {
               for (const part of parts) {
-                if (part.text) {
+                if (part.text && !part.thought && !outputChunk) {
                   aiTextBuffer.current += part.text;
-                  const cleanText = part.text.replace(/```json[\s\S]*?```/gi, "").trim();
-                  if (cleanText) {
-                    setTranscript((prev) => {
-                      const last = prev[prev.length - 1];
-                      if (last && last.role === "ai") {
-                        return [...prev.slice(0, -1), { role: "ai", text: last.text + cleanText }];
-                      }
-                      return [...prev, { role: "ai", text: cleanText }];
-                    });
-                  }
+                  appendTranscriptChunk("ai", part.text);
                   setStatus("ai_speaking");
                 }
                 if (part.inlineData?.data) {
@@ -319,7 +328,8 @@ export function useGeminiLive(): UseGeminiLiveReturn {
         console.log(`Gemini WebSocket closed: code=${event.code}, reason=${event.reason}`);
         if (!isStoppedRef.current) {
           if (event.code !== 1000) {
-            setError(`Connection closed (${event.code}). Please try again.`);
+            const detail = event.reason ? `: ${event.reason}` : "";
+            setError(`Connection closed (${event.code}${detail}). Please try again.`);
             setStatus("error");
           } else {
             setStatus("idle");
@@ -330,7 +340,7 @@ export function useGeminiLive(): UseGeminiLiveReturn {
       setError(err instanceof Error ? err.message : "Failed to start AI session");
       setStatus("error");
     }
-  }, [cleanup]);
+  }, [cleanup, appendTranscriptChunk, playAudioChunk]);
 
   /* Stop session — triggers JSON generation via REST API for reliability */
   const stop = useCallback(async () => {
@@ -352,31 +362,31 @@ export function useGeminiLive(): UseGeminiLiveReturn {
       return;
     }
 
-    // 3. Call standard Gemini 2.5 Flash via REST for reliable JSON extraction
+    // 3. Extract the report as JSON with a low-latency Gemini configuration
     const apiKey = process.env.NEXT_PUBLIC_GEMINI_API_KEY;
     try {
       const requestBody = JSON.stringify({
         systemInstruction: {
-          parts: [{ text: "You are an expert civic data extractor. Read the transcript and output a JSON block matching the requested schema. Do NOT output anything outside the JSON block. Crucially, you must heavily optimize the 'translated_text' field to be a perfectly structured, highly professional, grammatically correct English sentence that clearly states the Citizen's exact problem and request." }]
+          parts: [{ text: "You are an expert civic data extractor. Read the transcript and output a JSON block matching the requested schema. Do NOT output anything outside the JSON block. Crucially, optimize the 'translated_text' field to be a clear, professional English sentence describing the Citizen's exact problem and location." }]
         },
         contents: [{
           role: "user",
-          parts: [{ text: `Analyze this conversation between a citizen and a civic assistant:\n\n${conversationHistory}\n\nOutput EXACTLY this JSON block:\n\`\`\`json\n{ "category": "<one of: water, roads, sanitation, harassment, corruption, ration, safety, abuse, other>", "priority": "<one of: low, medium, high, critical>", "summary": "<2-3 sentence English summary>", "location": "<location mentioned, or unknown>", "original_text": "<citizen's problem in original language>", "translated_text": "<A highly professional, well-structured English sentence formally describing the citizen's problem and request. Optimise the input heavily.>", "affected_people": <estimated number or 1> }\n\`\`\`` }]
+          parts: [{ text: `Analyze this conversation between a citizen and a civic assistant:\n\n${conversationHistory}\n\nOutput EXACTLY this JSON object:\n{ "category": "<one of: water, roads, sanitation, harassment, corruption, ration, safety, abuse, other>", "priority": "<one of: low, medium, high, critical>", "summary": "<2-3 sentence English summary>", "location": "<location mentioned, or empty string if none>", "original_text": "<citizen's problem in original language>", "translated_text": "<A clear, professional English sentence describing the citizen's problem and request>", "affected_people": <estimated number or 1> }` }]
         }],
         generationConfig: {
           temperature: 0.1,
-          responseMimeType: "application/json"
+          responseMimeType: "application/json",
+          thinkingConfig: { thinkingLevel: "minimal" }
         }
       });
 
-      // Retry with exponential backoff and fallback model for high-demand (503) / rate-limit (429) errors
-      const MAX_RETRIES = 5;
+      // Switch to Flash-Lite if the primary model remains busy.
+      const MAX_RETRIES = 4;
       let response: Response | null = null;
       let data: Record<string, unknown> | null = null;
 
       for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
-        // Fallback to 2.5-flash-lite if 2.5-flash is consistently busy/rate-limited
-        const modelToUse = attempt >= 2 ? "gemini-2.5-flash-lite" : "gemini-2.5-flash";
+        const modelToUse = attempt >= 2 ? "gemini-3.1-flash-lite" : "gemini-3.6-flash";
 
         response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${modelToUse}:generateContent?key=${apiKey}`, {
           method: "POST",
@@ -389,8 +399,8 @@ export function useGeminiLive(): UseGeminiLiveReturn {
         if (response.ok) break; // Success — exit retry loop
 
         if ((response.status === 503 || response.status === 429 || response.status >= 500) && attempt < MAX_RETRIES) {
-          const backoffMs = Math.pow(2, attempt + 1) * 1000; // 2s, 4s, 8s, 16s, 32s
-          console.warn(`Gemini API error (${response.status}) with ${modelToUse}. Retrying in ${backoffMs / 1000}s... (attempt ${attempt + 1}/${MAX_RETRIES})`);
+          const backoffMs = Math.min(4000, 700 * (attempt + 1));
+          console.warn(`Gemini API error (${response.status}) with ${modelToUse}. Retrying in ${backoffMs}ms... (attempt ${attempt + 1}/${MAX_RETRIES})`);
           await new Promise(resolve => setTimeout(resolve, backoffMs));
           continue;
         }
