@@ -224,6 +224,15 @@ const AdminController = {
     }
   },
 
+  async setFundraiserVisibility(req, res, next) {
+    try {
+      const fundraiser = await FundraiserService.setPublicVisibility(req.params.id, req.body.visible, req.user.id);
+      return sendSuccess(res, fundraiser, req.body.visible ? 'Fundraiser restored to the public list' : 'Fundraiser hidden from the public list');
+    } catch (err) {
+      next(err);
+    }
+  },
+
   async markFundraiserCollected(req, res, next) {
     try {
       const { collection_note } = req.body || {};

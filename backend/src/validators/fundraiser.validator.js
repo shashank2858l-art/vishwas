@@ -66,6 +66,11 @@ const reviewFundraiserRules = [
     .isLength({ min: 3, max: 500 }).withMessage('Rejection reason must be 3-500 characters'),
 ];
 
+const fundraiserVisibilityRules = [
+  param('id').isUUID().withMessage('Invalid fundraiser ID'),
+  body('visible').custom(value => typeof value === 'boolean').withMessage('Visible must be true or false'),
+];
+
 const collectFundraiserRules = [
   param('id').isUUID().withMessage('Invalid fundraiser ID'),
   body('collection_note')
@@ -82,4 +87,5 @@ module.exports = {
   recoverPaymentRules,
   reviewFundraiserRules,
   collectFundraiserRules,
+  fundraiserVisibilityRules,
 };

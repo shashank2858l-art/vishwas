@@ -824,6 +824,8 @@ function AdminDashboard() {
                         fund.status === "goal_reached" ||
                         fund.status === "completed" ||
                         (fund.status === "active" && fund.goal_amount > 0 && fund.raised_amount >= fund.goal_amount);
+                      const canHide = readyToCollect || fund.status === "collected" ||
+                        (showDemo && fund.status === "active" && fund.goal_amount > 0 && raised >= fund.goal_amount);
                       const statusVariant =
                         fund.status === "collected"
                           ? "success"
@@ -850,6 +852,7 @@ function AdminDashboard() {
                                   : fund.status}
                               </Badge>
                               <Badge variant="outline">{fund.category}</Badge>
+                              {fund.hidden_from_public && <Badge variant="outline">Hidden from public</Badge>}
                             </div>
                             <p className="text-sm text-text-secondary line-clamp-2">{fund.description}</p>
                             <div className="max-w-md pt-1">
@@ -937,6 +940,32 @@ function AdminDashboard() {
                                 />
                                 <span>Mark Goal Collected</span>
                               </label>
+                            )}
+                            {(canHide || fund.hidden_from_public) && (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                loading={charityActionBusyId === fund.id}
+                                disabled={charityActionBusyId === fund.id}
+                                onClick={async () => {
+                                  const visible = Boolean(fund.hidden_from_public);
+                                  setCharityActionBusyId(fund.id);
+                                  try {
+                                    await adminService.setFundraiserVisibility(fund.id, visible);
+                                    await loadData();
+                                    setActionNotice({ type: "success", text: visible
+                                      ? "Fundraiser is visible on the public site again."
+                                      : "Fundraiser hidden from the public site." });
+                                  } catch (err) {
+                                    setActionNotice({ type: "error", text: err instanceof Error ? err.message : "Could not update fundraiser visibility." });
+                                  } finally {
+                                    setCharityActionBusyId(null);
+                                  }
+                                }}
+                              >
+                                {fund.hidden_from_public ? "Show on public site" : "Hide from public"}
+                              </Button>
                             )}
                             {fund.status === "collected" && (
                               <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border border-success/30 bg-success/10 text-success text-sm font-medium">

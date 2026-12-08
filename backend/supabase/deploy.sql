@@ -107,6 +107,7 @@ CREATE TABLE IF NOT EXISTS public.fundraisers (
   creator_email TEXT,
   creator_phone TEXT,
   upi_id TEXT,
+  hidden_from_public BOOLEAN NOT NULL DEFAULT FALSE,
   status TEXT NOT NULL DEFAULT 'pending_approval'
     CHECK (status IN ('pending_approval', 'active', 'goal_reached', 'collected', 'completed', 'rejected', 'closed')),
   donor_count INTEGER NOT NULL DEFAULT 0,

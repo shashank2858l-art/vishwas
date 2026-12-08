@@ -46,6 +46,7 @@ export interface AdminFundraiser {
   donor_count: number;
   demo_raised_amount?: number;
   demo_donor_count?: number;
+  hidden_from_public?: boolean;
   rejection_reason?: string | null;
   approved_at?: string | null;
   collected_at?: string | null;
@@ -215,6 +216,11 @@ export const adminService = {
       decision,
       ...(rejectionReason ? { rejection_reason: rejectionReason } : {}),
     })) as ApiResponse<AdminFundraiser>;
+    return res.data;
+  },
+
+  async setFundraiserVisibility(id: string, visible: boolean) {
+    const res = (await api.patch(`/admin/fundraisers/${id}/visibility`, { visible })) as ApiResponse<AdminFundraiser>;
     return res.data;
   },
 

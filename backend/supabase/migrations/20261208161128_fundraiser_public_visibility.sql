@@ -1,0 +1,2 @@
+ALTER TABLE public.fundraisers
+  ADD COLUMN IF NOT EXISTS hidden_from_public BOOLEAN NOT NULL DEFAULT FALSE;

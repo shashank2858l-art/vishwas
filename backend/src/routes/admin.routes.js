@@ -8,7 +8,7 @@ const { authenticate, authorize } = require('../middleware/auth');
 const validate = require('../middleware/validate');
 const { assignRules, resolveRules } = require('../validators/admin.validator');
 const { reviewNgoRules, moderateInitiativeRules } = require('../validators/initiative.validator');
-const { reviewFundraiserRules, collectFundraiserRules } = require('../validators/fundraiser.validator');
+const { reviewFundraiserRules, collectFundraiserRules, fundraiserVisibilityRules } = require('../validators/fundraiser.validator');
 const { faceLimiter } = require('../middleware/rateLimiter');
 
 const router = Router();
@@ -45,6 +45,7 @@ router.post('/initiatives/:id/moderate', validate(moderateInitiativeRules), Admi
 router.get('/fundraisers', AdminController.listFundraisers);
 router.post('/fundraisers/:id/review', validate(reviewFundraiserRules), AdminController.reviewFundraiser);
 router.post('/fundraisers/:id/collect', validate(collectFundraiserRules), AdminController.markFundraiserCollected);
+router.patch('/fundraisers/:id/visibility', validate(fundraiserVisibilityRules), AdminController.setFundraiserVisibility);
 router.get('/donations', AdminController.listDonations);
 
 module.exports = router;

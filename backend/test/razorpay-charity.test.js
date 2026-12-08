@@ -437,3 +437,34 @@ test('admin campaign progress matches public demo totals and test receipts stay 
   env.razorpayKeyId = 'rzp_live_unit_key';
   assert.deepEqual(await FundraiserService.adminListDonations(100, 'test'), []);
 });
+
+test('admins can hide goal-complete fundraisers without losing receipts or collection status', async (t) => {
+  const id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  let campaign = { id, title: 'Demo fundraiser', status: 'active', goal_amount: 10, raised_amount: 0, hidden_from_public: false };
+  t.mock.method(FundraiserModel, 'findById', async () => campaign);
+  t.mock.method(FundraiserModel, 'update', async (_, changes) => (campaign = { ...campaign, ...changes }));
+  t.mock.method(FundraiserModel, 'list', async filters => ({
+    data: !filters.publicOnly || !campaign.hidden_from_public ? [campaign] : [],
+    count: !filters.publicOnly || !campaign.hidden_from_public ? 1 : 0,
+  }));
+  t.mock.method(AuditLogModel, 'create', async () => {});
+  t.mock.method(DonationModel, 'findById', async () => null);
+  let amount = 9;
+  t.mock.method(DonationModel, 'getTestTotals', async () => new Map([[id, { amount, count: 1 }]]));
+  const oldKey = env.razorpayKeyId;
+  env.razorpayKeyId = 'rzp_test_unit_key';
+  t.after(() => { env.razorpayKeyId = oldKey; });
+  await assert.rejects(async () => FundraiserService.setPublicVisibility(id, false, adminUser.id), { statusCode: 400 });
+  amount = 10;
+  const hidden = await FundraiserService.setPublicVisibility(id, false, adminUser.id);
+  assert.equal(hidden.hidden_from_public, true);
+  assert.equal(hidden.status, 'active');
+  assert.equal(hidden.raised_amount, 0);
+  assert.equal((await FundraiserService.list()).data.length, 0);
+  assert.equal((await FundraiserService.adminList()).data.length, 1);
+  await assert.rejects(FundraiserService.getById(id), { statusCode: 404 });
+  await assert.rejects(FundraiserService.createRazorpayOrder(id, { amount: 1 }), { statusCode: 404 });
+  await assert.rejects(FundraiserService.completeTestPayment(id, { amount: 1, request_id: '77777777-7777-4777-8777-777777777777' }), { statusCode: 404 });
+  assert.equal((await FundraiserService.setPublicVisibility(id, true, adminUser.id)).hidden_from_public, false);
+  assert.equal((await FundraiserService.list()).data.length, 1);
+});

@@ -64,6 +64,10 @@ const FundraiserModel = {
       query = query.eq('status', filters.status);
     }
 
+    if (filters.publicOnly) {
+      query = query.eq('hidden_from_public', false);
+    }
+
     if (filters.category) {
       query = query.eq('category', filters.category);
     }

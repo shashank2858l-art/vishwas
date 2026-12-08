@@ -128,6 +128,7 @@ const AUDIT_ACTIONS = {
   FUNDRAISER_CREATED: 'fundraiser_created',
   FUNDRAISER_REVIEWED: 'fundraiser_reviewed',
   FUNDRAISER_COLLECTED: 'fundraiser_collected',
+  FUNDRAISER_VISIBILITY_CHANGED: 'fundraiser_visibility_changed',
   DONATION_VERIFIED: 'donation_verified',
 };
 

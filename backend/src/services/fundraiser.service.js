@@ -101,7 +101,7 @@ const FundraiserService = {
    * List public fundraisers (only admin-approved campaigns unless explicit status passed).
    */
   async list(filters = {}, page = 1, limit = 20) {
-    const queryFilters = { ...filters };
+    const queryFilters = { ...filters, publicOnly: true };
     if (!queryFilters.status || queryFilters.status === 'public') {
       delete queryFilters.status;
       queryFilters.statuses = PUBLIC_FUNDRAISER_STATUSES;
@@ -160,8 +160,7 @@ const FundraiserService = {
 
     const existing = await DonationModel.findById(input.request_id);
     if (existing) return receipt(existing);
-    const fundraiser = await FundraiserModel.findById(fundraiserId);
-    if (!fundraiser) throw AppError.notFound('Fundraiser not found');
+    const fundraiser = await this.getById(fundraiserId);
     if (fundraiser.status !== FUNDRAISER_STATUS.ACTIVE) {
       throw AppError.badRequest('This fundraiser is no longer accepting donations');
     }
@@ -190,7 +189,7 @@ const FundraiserService = {
    */
   async getById(id) {
     const fundraiser = await FundraiserModel.findById(id);
-    if (!fundraiser) throw AppError.notFound('Fundraiser not found');
+    if (!fundraiser || fundraiser.hidden_from_public) throw AppError.notFound('Fundraiser not found');
     return fundraiser;
   },
 
@@ -198,8 +197,7 @@ const FundraiserService = {
    * Create a Razorpay order for an approved active fundraiser (minimum ₹1).
    */
   async createRazorpayOrder(fundraiserId, data, user = null) {
-    const fundraiser = await FundraiserModel.findById(fundraiserId);
-    if (!fundraiser) throw AppError.notFound('Fundraiser not found');
+    const fundraiser = await this.getById(fundraiserId);
 
     if (fundraiser.status !== FUNDRAISER_STATUS.ACTIVE) {
       throw AppError.badRequest(
@@ -505,6 +503,32 @@ const FundraiserService = {
     });
 
     logger.info(`Fundraiser ${fundraiserId} marked collected by admin ${adminId}`);
+    return updated;
+  },
+
+  async setPublicVisibility(fundraiserId, visible, adminId) {
+    const fundraiser = await FundraiserModel.findById(fundraiserId);
+    if (!fundraiser) throw AppError.notFound('Fundraiser not found');
+    if (Boolean(fundraiser.hidden_from_public) === !visible) return fundraiser;
+
+    if (!visible) {
+      const goalReached = [FUNDRAISER_STATUS.GOAL_REACHED, FUNDRAISER_STATUS.COLLECTED, FUNDRAISER_STATUS.COMPLETED]
+        .includes(fundraiser.status);
+      const activeWithGoal = fundraiser.status === FUNDRAISER_STATUS.ACTIVE && fundraiser.goal_amount > 0;
+      let eligible = goalReached || (activeWithGoal && fundraiser.raised_amount >= fundraiser.goal_amount);
+      if (!eligible && activeWithGoal && env.razorpayKeyId.startsWith('rzp_test_')) {
+        const totals = await DonationModel.getTestTotals([fundraiserId]);
+        eligible = (totals.get(fundraiserId)?.amount ?? 0) >= fundraiser.goal_amount;
+      }
+      if (!eligible) throw AppError.badRequest('Only fundraisers that have reached their goal can be hidden.');
+    }
+
+    const updated = await FundraiserModel.update(fundraiserId, { hidden_from_public: !visible });
+    await AuditLogModel.create({
+      action: AUDIT_ACTIONS.FUNDRAISER_VISIBILITY_CHANGED,
+      actor: adminId,
+      metadata: { fundraiser_id: fundraiserId, visible },
+    });
     return updated;
   },
 
