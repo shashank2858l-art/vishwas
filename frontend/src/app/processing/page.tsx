@@ -23,6 +23,7 @@ import { Card } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
 import { complaintService } from "@/services/complaintService";
 import { adminService } from "@/services/adminService";
+import { useAuth } from "@/lib/auth/AuthContext";
 import { mapApiComplaintToFrontend } from "@/lib/apiTransformers";
 import { getPriorityConfig } from "@/lib/utils";
 import { CATEGORIES, DEPARTMENT_ROUTING } from "@/lib/constants";
@@ -53,6 +54,7 @@ function ProcessingContent() {
   const [copied, setCopied] = useState(false);
   const [loadError, setLoadError] = useState("");
   const { t } = useI18n();
+  const { isAuthenticated, isAdmin } = useAuth();
 
   /* Load complaint from API */
   useEffect(() => {
@@ -94,21 +96,29 @@ function ProcessingContent() {
   }, [complaintCode, pin]);
 
   /* Animate through processing steps */
+  const hasComplaint = Boolean(complaint);
+  const complaintApiId = complaint?._apiId;
+  const complaintPin = complaint?.pin || "";
+
   useEffect(() => {
-    if (!complaint) return;
+    if (!hasComplaint) return;
 
     let stepIndex = 0;
+    let timerId: ReturnType<typeof setTimeout> | null = null;
+    let cancelled = false;
+
     const runStep = () => {
+      if (cancelled) return;
       if (stepIndex >= processingSteps.length - 1) {
         setCurrentStep(processingSteps.length - 1);
         setIsComplete(true);
 
-        // Try to trigger AI processing on backend
-        if (complaint._apiId) {
-          adminService.processComplaintAI(complaint._apiId).then((result) => {
-            if (result?.complaint) {
+        // Only admins are authorized to re-run AI processing; never call for citizens/anonymous (avoids 401 redirect)
+        if (isAdmin && complaintApiId) {
+          adminService.processComplaintAI(complaintApiId).then((result) => {
+            if (!cancelled && result?.complaint) {
               const updated = mapApiComplaintToFrontend(result.complaint);
-              updated.pin = complaint.pin;
+              updated.pin = complaintPin;
               setComplaint(updated);
             }
           }).catch(() => {
@@ -120,12 +130,15 @@ function ProcessingContent() {
 
       setCurrentStep(stepIndex);
       stepIndex++;
-      setTimeout(runStep, processingSteps[stepIndex - 1].duration);
+      timerId = setTimeout(runStep, processingSteps[stepIndex - 1].duration);
     };
 
-    const timer = setTimeout(runStep, 500);
-    return () => clearTimeout(timer);
-  }, [complaint?._apiId]);
+    timerId = setTimeout(runStep, 500);
+    return () => {
+      cancelled = true;
+      if (timerId) clearTimeout(timerId);
+    };
+  }, [hasComplaint, complaintApiId, complaintPin, isAdmin]);
 
   /* Copy complaint ID */
   const handleCopy = async () => {
@@ -241,14 +254,16 @@ function ProcessingContent() {
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: 0.3 }}
             >
-              {/* AI Decision Banner */}
-              <Card variant="elevated" padding="lg" className={`mb-4 border ${decision.color}`}>
-                <div className="flex items-center gap-3 mb-2">
-                  <DecisionIcon size={24} />
-                  <h3 className="font-semibold text-lg">{decision.label}</h3>
-                </div>
-                <p className="text-sm opacity-80">{decision.desc}</p>
-              </Card>
+              {/* AI Decision Banner (logged-in users get full AI facilities; rejected still shown for spam) */}
+              {(isAuthenticated || aiDec === "rejected") && (
+                <Card variant="elevated" padding="lg" className={`mb-4 border ${decision.color}`}>
+                  <div className="flex items-center gap-3 mb-2">
+                    <DecisionIcon size={24} />
+                    <h3 className="font-semibold text-lg">{decision.label}</h3>
+                  </div>
+                  <p className="text-sm opacity-80">{decision.desc}</p>
+                </Card>
+              )}
 
               {/* ── REJECTED VIEW: minimal, no credentials ── */}
               {aiDec === "rejected" && (
@@ -319,105 +334,109 @@ function ProcessingContent() {
                     </p>
                   </Card>
 
-                  {/* AI Intelligence Summary */}
-                  <Card variant="solid" padding="lg" className="mb-4">
-                    <h3 className="font-semibold mb-4 flex items-center gap-2">
-                      <Brain size={20} className="text-accent" />
-                      {t("process.ai.title")}
-                    </h3>
-                    <div className="space-y-3">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Badge variant={priorityConfig.id === "critical" ? "danger" : priorityConfig.id === "high" ? "warning" : "accent"} size="md" pulse={priorityConfig.id === "critical"}>
-                          {t("process.ai.prioritySuffix", { priority: t(`priority.${priorityConfig.id}`) })}
-                        </Badge>
-                        <Badge variant="default" size="md">
-                          {categoryConfig ? t(`cat.${categoryConfig.id}`) : complaint.category}
-                        </Badge>
-                        {complaint.department && (
-                          <Badge variant="outline" size="md">
-                            <Building2 size={12} className="mr-1" />
-                            {complaint.department}
-                          </Badge>
+                  {/* AI Intelligence Summary & Full Facilities (Logged-in users only) */}
+                  {isAuthenticated && (
+                    <>
+                      <Card variant="solid" padding="lg" className="mb-4">
+                        <h3 className="font-semibold mb-4 flex items-center gap-2">
+                          <Brain size={20} className="text-accent" />
+                          {t("process.ai.title")}
+                        </h3>
+                        <div className="space-y-3">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Badge variant={priorityConfig.id === "critical" ? "danger" : priorityConfig.id === "high" ? "warning" : "accent"} size="md" pulse={priorityConfig.id === "critical"}>
+                              {t("process.ai.prioritySuffix", { priority: t(`priority.${priorityConfig.id}`) })}
+                            </Badge>
+                            <Badge variant="default" size="md">
+                              {categoryConfig ? t(`cat.${categoryConfig.id}`) : complaint.category}
+                            </Badge>
+                            {complaint.department && (
+                              <Badge variant="outline" size="md">
+                                <Building2 size={12} className="mr-1" />
+                                {complaint.department}
+                              </Badge>
+                            )}
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-3 mt-3">
+                            <div className="p-3 rounded-xl bg-bg-primary border border-border">
+                              <div className="flex justify-between items-center mb-1">
+                                <p className="text-xs text-text-muted uppercase">{t("process.ai.authenticity")}</p>
+                                <span className="text-sm font-bold text-accent">{complaint.authenticityScore ?? complaint.genuinenessScore}%</span>
+                              </div>
+                              <div className="w-full h-1.5 bg-bg-elevated rounded-full overflow-hidden">
+                                <div className="h-full bg-accent rounded-full transition-all duration-1000" style={{ width: `${complaint.authenticityScore ?? complaint.genuinenessScore}%` }} />
+                              </div>
+                            </div>
+                            <div className="p-3 rounded-xl bg-bg-primary border border-border">
+                              <div className="flex justify-between items-center mb-1">
+                                <p className="text-xs text-text-muted uppercase">{t("process.ai.urgency")}</p>
+                                <span className="text-sm font-bold text-warning">{Math.round((complaint.aiConfidence || 0) * 100)}/100</span>
+                              </div>
+                              <div className="w-full h-1.5 bg-bg-elevated rounded-full overflow-hidden">
+                                <div className="h-full bg-warning rounded-full transition-all duration-1000" style={{ width: `${(complaint.aiConfidence || 0) * 100}%` }} />
+                              </div>
+                            </div>
+                          </div>
+
+                          {complaint.isPublicSafetyRisk && (
+                            <div className="p-3 rounded-xl bg-danger/10 border border-danger/30 flex items-center gap-2">
+                              <Zap size={18} className="text-danger shrink-0" />
+                              <p className="text-sm font-medium text-danger">{t("process.ai.safetyRisk")}</p>
+                            </div>
+                          )}
+
+                          {complaint.location && (
+                            <p className="text-sm text-text-secondary">{t("process.ai.location", { location: complaint.location })}</p>
+                          )}
+                          {complaint.summary && (
+                            <div className="p-3 rounded-xl bg-bg-primary border border-border">
+                              <p className="text-xs text-text-muted uppercase tracking-wide mb-1">{t("process.ai.summary")}</p>
+                              <p className="text-sm text-text-primary leading-relaxed">{complaint.summary}</p>
+                            </div>
+                          )}
+                          {complaint.aiKeyIssues && complaint.aiKeyIssues.length > 0 && (
+                            <div className="flex flex-wrap gap-1.5">
+                              {complaint.aiKeyIssues.map((issue, i) => (
+                                <span key={i} className="px-2 py-0.5 bg-accent/10 text-accent text-xs rounded-full font-medium">{issue}</span>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      </Card>
+
+                      {/* Actions */}
+                      <div className="flex flex-col sm:flex-row gap-3 mt-6">
+                        <Button
+                          size="lg"
+                          className="flex-1"
+                          iconRight={<ArrowRight size={18} />}
+                          onClick={() => router.push(`/track?id=${complaint.id}&pin=${complaint.pin}`)}
+                        >
+                          {t("process.btn")}
+                        </Button>
+                        {aiDec === "auto_publish" && (
+                          <Button
+                            variant="primary"
+                            size="lg"
+                            className="flex-1 bg-accent hover:bg-accent-hover text-white border-transparent"
+                            onClick={() => router.push("/community")}
+                            iconRight={<ArrowRight size={18} />}
+                          >
+                            {t("process.btn.community")}
+                          </Button>
                         )}
+                        <Button
+                          variant="secondary"
+                          size="lg"
+                          className="flex-1"
+                          onClick={() => router.push("/submit")}
+                        >
+                          {t("process.btn.another")}
+                        </Button>
                       </div>
-
-                      <div className="grid grid-cols-2 gap-3 mt-3">
-                        <div className="p-3 rounded-xl bg-bg-primary border border-border">
-                          <div className="flex justify-between items-center mb-1">
-                            <p className="text-xs text-text-muted uppercase">{t("process.ai.authenticity")}</p>
-                            <span className="text-sm font-bold text-accent">{complaint.authenticityScore ?? complaint.genuinenessScore}%</span>
-                          </div>
-                          <div className="w-full h-1.5 bg-bg-elevated rounded-full overflow-hidden">
-                            <div className="h-full bg-accent rounded-full transition-all duration-1000" style={{ width: `${complaint.authenticityScore ?? complaint.genuinenessScore}%` }} />
-                          </div>
-                        </div>
-                        <div className="p-3 rounded-xl bg-bg-primary border border-border">
-                          <div className="flex justify-between items-center mb-1">
-                            <p className="text-xs text-text-muted uppercase">{t("process.ai.urgency")}</p>
-                            <span className="text-sm font-bold text-warning">{Math.round((complaint.aiConfidence || 0) * 100)}/100</span>
-                          </div>
-                          <div className="w-full h-1.5 bg-bg-elevated rounded-full overflow-hidden">
-                            <div className="h-full bg-warning rounded-full transition-all duration-1000" style={{ width: `${(complaint.aiConfidence || 0) * 100}%` }} />
-                          </div>
-                        </div>
-                      </div>
-
-                      {complaint.isPublicSafetyRisk && (
-                        <div className="p-3 rounded-xl bg-danger/10 border border-danger/30 flex items-center gap-2">
-                          <Zap size={18} className="text-danger shrink-0" />
-                          <p className="text-sm font-medium text-danger">{t("process.ai.safetyRisk")}</p>
-                        </div>
-                      )}
-
-                      {complaint.location && (
-                        <p className="text-sm text-text-secondary">{t("process.ai.location", { location: complaint.location })}</p>
-                      )}
-                      {complaint.summary && (
-                        <div className="p-3 rounded-xl bg-bg-primary border border-border">
-                          <p className="text-xs text-text-muted uppercase tracking-wide mb-1">{t("process.ai.summary")}</p>
-                          <p className="text-sm text-text-primary leading-relaxed">{complaint.summary}</p>
-                        </div>
-                      )}
-                      {complaint.aiKeyIssues && complaint.aiKeyIssues.length > 0 && (
-                        <div className="flex flex-wrap gap-1.5">
-                          {complaint.aiKeyIssues.map((issue, i) => (
-                            <span key={i} className="px-2 py-0.5 bg-accent/10 text-accent text-xs rounded-full font-medium">{issue}</span>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  </Card>
-
-                  {/* Actions */}
-                  <div className="flex flex-col sm:flex-row gap-3 mt-6">
-                    <Button 
-                      size="lg" 
-                      className="flex-1" 
-                      iconRight={<ArrowRight size={18} />}
-                      onClick={() => router.push(`/track?id=${complaint.id}&pin=${complaint.pin}`)}
-                    >
-                      {t("process.btn")}
-                    </Button>
-                    {aiDec === "auto_publish" && (
-                      <Button
-                        variant="primary"
-                        size="lg"
-                        className="flex-1 bg-accent hover:bg-accent-hover text-white border-transparent"
-                        onClick={() => router.push("/community")}
-                        iconRight={<ArrowRight size={18} />}
-                      >
-                        {t("process.btn.community")}
-                      </Button>
-                    )}
-                    <Button
-                      variant="secondary"
-                      size="lg"
-                      className="flex-1"
-                      onClick={() => router.push("/submit")}
-                    >
-                      {t("process.btn.another")}
-                    </Button>
-                  </div>
+                    </>
+                  )}
                 </>
               )}
             </motion.div>

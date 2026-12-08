@@ -136,7 +136,7 @@ export function useGeminiLive(): UseGeminiLiveReturn {
       const source = ctx.createBufferSource();
       source.buffer = buffer;
       source.connect(ctx.destination);
-      
+
       if (nextPlayTimeRef.current < ctx.currentTime) {
         nextPlayTimeRef.current = ctx.currentTime;
       }
@@ -337,7 +337,7 @@ export function useGeminiLive(): UseGeminiLiveReturn {
     if (isStoppedRef.current) return;
     isStoppedRef.current = true;
     setStatus("processing");
-    
+
     // 1. Close the WebSocket immediately to stop audio
     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
       wsRef.current.close();
@@ -345,7 +345,7 @@ export function useGeminiLive(): UseGeminiLiveReturn {
 
     // 2. Format the transcript for the REST API
     const conversationHistory = transcript.map(t => `${t.role === "user" ? "Citizen" : "Assistant"}: ${t.text}`).join("\n");
-    
+
     if (!conversationHistory.trim()) {
       cleanup();
       setStatus("done");
@@ -377,7 +377,7 @@ export function useGeminiLive(): UseGeminiLiveReturn {
       for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
         // Fallback to 2.5-flash-lite if 2.5-flash is consistently busy/rate-limited
         const modelToUse = attempt >= 2 ? "gemini-2.5-flash-lite" : "gemini-2.5-flash";
-        
+
         response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${modelToUse}:generateContent?key=${apiKey}`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -394,7 +394,7 @@ export function useGeminiLive(): UseGeminiLiveReturn {
           await new Promise(resolve => setTimeout(resolve, backoffMs));
           continue;
         }
-        
+
         break; // Non-retryable error or retries exhausted
       }
 
@@ -412,7 +412,7 @@ export function useGeminiLive(): UseGeminiLiveReturn {
         setStatus("error");
         return;
       }
-      
+
       let parsed: unknown;
       try {
         // Handle both plain JSON and markdown-wrapped JSON

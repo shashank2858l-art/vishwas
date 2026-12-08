@@ -172,8 +172,8 @@ export default function SubmitPage() {
         result = body?.data ?? (body as typeof result);
       }
 
-      // Upload media files if any
-      if (selectedFiles.length > 0 && result?.id) {
+      // Upload media files if any (only available for authenticated submissions)
+      if (isAuthenticated && reportingMode !== "anonymous" && selectedFiles.length > 0 && result?.id) {
         try {
           await complaintService.uploadProof(result.id, selectedFiles);
         } catch {
