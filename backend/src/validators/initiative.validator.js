@@ -62,56 +62,76 @@ const reviewNgoRules = [
 ];
 
 function buildInitiativeRules(isOptional) {
-  const wrap = (chain) => (isOptional ? chain.optional({ nullable: true }) : chain);
+  const isCreatePublish = (req) => Boolean(req?.body?.publish);
 
   return [
-    wrap(
-      body('title')
-        .trim()
-        .isLength({ min: 5, max: 180 }).withMessage('Title must be 5-180 characters')
-    ),
-    wrap(
-      body('type')
-        .isIn(INITIATIVE_TYPES).withMessage(`Type must be one of: ${INITIATIVE_TYPES.join(', ')}`)
-    ),
+    body('title')
+      .if((_, { req }) => !isOptional || req.body?.title !== undefined)
+      .trim()
+      .isLength({ min: 2, max: 180 }).withMessage('Title must be at least 2 characters')
+      .custom((val, { req }) => {
+        if ((!isOptional && isCreatePublish(req)) || (isOptional && isCreatePublish(req))) {
+          if (String(val || '').trim().length < 5) {
+            throw new Error('Title must be 5-180 characters when publishing');
+          }
+        }
+        return true;
+      }),
+    isOptional
+      ? body('type')
+          .optional({ nullable: true })
+          .isIn(INITIATIVE_TYPES).withMessage(`Type must be one of: ${INITIATIVE_TYPES.join(', ')}`)
+      : body('type')
+          .isIn(INITIATIVE_TYPES).withMessage(`Type must be one of: ${INITIATIVE_TYPES.join(', ')}`),
     body('action_type')
-      .optional()
+      .optional({ nullable: true, checkFalsy: true })
       .isIn(INITIATIVE_ACTION_TYPES)
       .withMessage(`Action type must be one of: ${INITIATIVE_ACTION_TYPES.join(', ')}`),
-    wrap(
-      body('category')
-        .isIn(INITIATIVE_CATEGORIES)
-        .withMessage(`Category must be one of: ${INITIATIVE_CATEGORIES.join(', ')}`)
-    ),
-    wrap(
-      body('description')
-        .trim()
-        .isLength({ min: 20, max: 5000 }).withMessage('Description must be 20-5000 characters')
-    ),
-    wrap(
-      body('objective')
-        .trim()
-        .isLength({ min: 10, max: 1000 }).withMessage('Objective must be 10-1000 characters')
-    ),
+    isOptional
+      ? body('category')
+          .optional({ nullable: true })
+          .isIn(INITIATIVE_CATEGORIES)
+          .withMessage(`Category must be one of: ${INITIATIVE_CATEGORIES.join(', ')}`)
+      : body('category')
+          .isIn(INITIATIVE_CATEGORIES)
+          .withMessage(`Category must be one of: ${INITIATIVE_CATEGORIES.join(', ')}`),
+    body('description')
+      .if((_, { req }) =>
+        isCreatePublish(req)
+          ? !isOptional || req.body?.description !== undefined
+          : isOptional && req.body?.publish !== false && req.body?.description !== undefined && req.body?.description !== ''
+      )
+      .trim()
+      .isLength({ min: 20, max: 5000 }).withMessage('Description must be 20-5000 characters'),
+    body('objective')
+      .if((_, { req }) =>
+        isCreatePublish(req)
+          ? !isOptional || req.body?.objective !== undefined
+          : isOptional && req.body?.publish !== false && req.body?.objective !== undefined && req.body?.objective !== ''
+      )
+      .trim()
+      .isLength({ min: 10, max: 1000 }).withMessage('Objective must be 10-1000 characters'),
     body('organization_name')
       .optional({ nullable: true, checkFalsy: true })
       .trim()
       .isLength({ min: 2, max: 150 }),
-    wrap(
-      body('location')
-        .trim()
-        .isLength({ min: 3, max: 300 }).withMessage('Location must be 3-300 characters')
-    ),
+    body('location')
+      .if((_, { req }) =>
+        isCreatePublish(req)
+          ? !isOptional || req.body?.location !== undefined
+          : isOptional && req.body?.publish !== false && req.body?.location !== undefined && req.body?.location !== ''
+      )
+      .trim()
+      .isLength({ min: 3, max: 300 }).withMessage('Location must be 3-300 characters'),
     body('latitude')
-      .optional({ nullable: true })
+      .optional({ nullable: true, checkFalsy: true })
       .isFloat({ min: -90, max: 90 }).withMessage('Invalid latitude'),
     body('longitude')
-      .optional({ nullable: true })
+      .optional({ nullable: true, checkFalsy: true })
       .isFloat({ min: -180, max: 180 }).withMessage('Invalid longitude'),
-    wrap(
-      body('starts_at')
-        .isISO8601().withMessage('Valid start date & time (ISO8601) is required')
-    ),
+    body('starts_at')
+      .if((_, { req }) => (isCreatePublish(req) ? !isOptional || Boolean(req.body?.starts_at) : Boolean(req.body?.starts_at)))
+      .isISO8601().withMessage('Valid start date & time (ISO8601) is required'),
     body('expected_duration')
       .optional({ nullable: true, checkFalsy: true })
       .trim()
@@ -124,7 +144,7 @@ function buildInitiativeRules(isOptional) {
       .trim()
       .isLength({ max: 1000 }),
     body('max_volunteers')
-      .optional({ nullable: true })
+      .optional({ nullable: true, checkFalsy: true })
       .isInt({ min: 1, max: 100000 }).withMessage('Max volunteers must be a positive integer'),
     body('contact_info')
       .optional({ nullable: true, checkFalsy: true })

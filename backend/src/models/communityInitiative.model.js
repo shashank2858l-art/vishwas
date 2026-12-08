@@ -205,7 +205,7 @@ const CommunityInitiativeModel = {
     if (!initiativeIds || initiativeIds.length === 0) return [];
     const { data, error } = await supabaseAdmin
       .from(PARTICIPANTS_TABLE)
-      .select('id, initiative_id, user_id, participation_type, status, applicant_name, applicant_email, mobile_number, verification_note, reviewed_by, reviewed_at, share_name_publicly, note, created_at')
+      .select('*')
       .in('initiative_id', initiativeIds)
       .in('status', ['pending_approval', 'approved', 'rejected', 'registered', 'attended'])
       .order('created_at', { ascending: true });

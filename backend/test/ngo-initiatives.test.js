@@ -431,3 +431,109 @@ test('admin creates published event without NGO pre-approval and joined citizen 
   assert.equal(disagreed.participant.status, 'rejected');
   assert.equal(disagreed.participant.verification_note, 'Unable to reach applicant');
 });
+
+test('incomplete drafts save cleanly while publishing validates completeness', async (t) => {
+  const { validationResult } = require('express-validator');
+  const { createInitiativeRules } = require('../src/validators/initiative.validator');
+
+  const runRules = async (body) => {
+    const req = { body, params: {}, query: {} };
+    for (const rule of createInitiativeRules) {
+      await rule.run(req);
+    }
+    return validationResult(req);
+  };
+
+  // Short draft passes express-validator rules
+  const draftResult = await runRules({
+    title: 'Lake Cleanup',
+    type: 'event',
+    category: 'environment',
+    description: '',
+    objective: '',
+    location: '',
+    publish: false,
+  });
+  assert.equal(draftResult.isEmpty(), true);
+
+  // Incomplete publish fails express-validator rules
+  const publishFailResult = await runRules({
+    title: 'Lake Cleanup',
+    type: 'event',
+    category: 'environment',
+    description: 'short',
+    objective: 'short',
+    location: 'x',
+    publish: true,
+  });
+  assert.equal(publishFailResult.isEmpty(), false);
+
+  const adminOrg = {
+    id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    user_id: adminUser.id,
+    name: 'Platform Admin (VISHWAS Civic Desk)',
+    verification_status: 'verified',
+    contact_email: adminUser.email,
+  };
+  let savedRow = null;
+
+  mockSupabaseBatchLookups(t, { users: [adminUser] });
+  t.mock.method(AuditLogModel, 'create', async () => null);
+  t.mock.method(NgoOrganizationModel, 'findByUserId', async () => adminOrg);
+  t.mock.method(NgoOrganizationModel, 'findById', async () => adminOrg);
+  t.mock.method(NgoOrganizationModel, 'findByIds', async () => [adminOrg]);
+  t.mock.method(CommunityInitiativeModel, 'create', async (data) => {
+    savedRow = { id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', created_at: new Date().toISOString(), ...data };
+    return savedRow;
+  });
+  t.mock.method(CommunityInitiativeModel, 'findById', async () => savedRow);
+  t.mock.method(CommunityInitiativeModel, 'update', async (_id, updates) => {
+    savedRow = { ...savedRow, ...updates };
+    return savedRow;
+  });
+  t.mock.method(CommunityInitiativeModel, 'listParticipantsByInitiativeIds', async () => []);
+  t.mock.method(CommunityInitiativeModel, 'listUpdatesByInitiativeIds', async () => []);
+
+  const draft = await InitiativeService.createInitiative(adminUser, {
+    title: 'Lake Draft',
+    type: 'event',
+    category: 'environment',
+    description: '',
+    objective: '',
+    location: '',
+    publish: false,
+  });
+  assert.equal(draft.status, 'draft');
+
+  // Cannot publish incomplete draft without filling full fields
+  await assert.rejects(
+    InitiativeService.publishInitiative(draft.id, adminUser),
+    { statusCode: 400 }
+  );
+
+  const resaved = await InitiativeService.updateInitiative(draft.id, adminUser, {
+    objective: '',
+    description: '',
+    location: '',
+    publish: false,
+  });
+  assert.equal(resaved.status, 'draft');
+  assert.equal(typeof savedRow.objective, 'string');
+  assert.equal(typeof savedRow.description, 'string');
+  assert.equal(typeof savedRow.location, 'string');
+
+  await assert.rejects(
+    InitiativeService.adminModerateInitiative(draft.id, 'approved', null, adminUser.id),
+    { statusCode: 400 }
+  );
+
+  // Updating with full details & publish: true succeeds for admin
+  const published = await InitiativeService.updateInitiative(draft.id, adminUser, {
+    objective: 'Clean the ward lake perimeter together.',
+    description: 'Join volunteers to clear plastic waste and clean lake bank paths.',
+    location: 'Ward 5 Lake Gate',
+    starts_at: new Date(Date.now() + 86400000).toISOString(),
+    publish: true,
+  });
+  assert.equal(published.status, 'approved');
+});

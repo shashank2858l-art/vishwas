@@ -105,6 +105,7 @@ function AdminDashboard() {
   const [initModTarget, setInitModTarget] = useState<{ init: CommunityInitiative; decision: "rejected" | "flagged" } | null>(null);
   const [initModNote, setInitModNote] = useState("");
   const [showCreateInitModal, setShowCreateInitModal] = useState(false);
+  const [editingAdminInit, setEditingAdminInit] = useState<CommunityInitiative | null>(null);
   const [participantReviewBusyId, setParticipantReviewBusyId] = useState<string | null>(null);
   const [participantDisagreeTarget, setParticipantDisagreeTarget] = useState<{
     initiative: CommunityInitiative;
@@ -604,7 +605,10 @@ function AdminDashboard() {
                 variant="primary"
                 size="sm"
                 icon={<Plus size={14} />}
-                onClick={() => setShowCreateInitModal(true)}
+                onClick={() => {
+                  setEditingAdminInit(null);
+                  setShowCreateInitModal(true);
+                }}
               >
                 {t("comm.init.createBtn")}
               </Button>
@@ -668,6 +672,18 @@ function AdminDashboard() {
                           )}
                         </div>
                         <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          {init.status === "draft" && (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => {
+                                setEditingAdminInit(init);
+                                setShowCreateInitModal(true);
+                              }}
+                            >
+                              {t("comm.init.editDraft")}
+                            </Button>
+                          )}
                           {init.status !== "approved" && (
                             <Button
                               variant="primary"
@@ -1708,13 +1724,18 @@ function AdminDashboard() {
           </form>
         </Modal>
 
-        {/* Create Event / Initiative Modal */}
+        {/* Create / Edit Event / Initiative Modal */}
         <CreateInitiativeModal
           open={showCreateInitModal}
-          onClose={() => setShowCreateInitModal(false)}
+          onClose={() => {
+            setShowCreateInitModal(false);
+            setEditingAdminInit(null);
+          }}
+          editing={editingAdminInit}
           organization={null}
           availableComplaints={complaints}
           onSaved={(saved) => {
+            setInitiatives((prev) => [saved, ...prev.filter((i) => i.id !== saved.id)]);
             void loadData();
             setActionNotice({
               type: "success",

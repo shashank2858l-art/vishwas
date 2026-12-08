@@ -114,10 +114,16 @@ function CreateInitiativeForm({
   const [actionType, setActionType] = useState<InitiativeActionType>(editing?.action_type || "cleaning_drive");
   const [category, setCategory] = useState<InitiativeCategory>(editing?.category || "sanitation");
   const [relatedComplaintId, setRelatedComplaintId] = useState(editing?.related_complaint_id || defaultComplaintId || "");
-  const [description, setDescription] = useState(editing?.description || "");
+  const [description, setDescription] = useState(
+    editing?.description && editing.description !== "Draft description pending." ? editing.description : ""
+  );
   const [organizationName, setOrganizationName] = useState(editing?.organization_name || organization?.name || "VISHWAS Civic Desk");
-  const [objective, setObjective] = useState(editing?.objective || "");
-  const [location, setLocation] = useState(editing?.location || "");
+  const [objective, setObjective] = useState(
+    editing?.objective && editing.objective !== "Draft objective pending." ? editing.objective : ""
+  );
+  const [location, setLocation] = useState(
+    editing?.location && editing.location !== "TBD" ? editing.location : ""
+  );
   const [latitude, setLatitude] = useState<string>(
     editing?.latitude !== null && editing?.latitude !== undefined ? String(editing.latitude) : ""
   );
@@ -150,37 +156,90 @@ function CreateInitiativeForm({
   };
 
   const handleSave = async (publish: boolean) => {
+    setError("");
+    const trimmedTitle = title.trim();
+    const trimmedObjective = objective.trim();
+    const trimmedDescription = description.trim();
+    const trimmedLocation = location.trim();
+
     if (type === "campaign" && !peacefulPledge) {
       setError(t("comm.init.pledgeRequired"));
       return;
     }
-    if (!startsAt) {
-      setError(t("comm.init.startRequired"));
+
+    if (publish) {
+      if (trimmedTitle.length < 5) {
+        setError("Title must be at least 5 characters to publish.");
+        return;
+      }
+      if (trimmedObjective.length < 10) {
+        setError("Objective must be at least 10 characters to publish.");
+        return;
+      }
+      if (trimmedDescription.length < 20) {
+        setError("Description must be at least 20 characters to publish.");
+        return;
+      }
+      if (trimmedLocation.length < 3) {
+        setError("Location must be at least 3 characters to publish.");
+        return;
+      }
+      if (!startsAt) {
+        setError(t("comm.init.startRequired"));
+        return;
+      }
+    } else if (trimmedTitle.length < 2) {
+      setError("Please enter a title (at least 2 characters) to save as draft.");
+      return;
+    }
+
+    let startsAtIso: string | undefined;
+    if (startsAt) {
+      const parsedStart = new Date(startsAt);
+      if (Number.isNaN(parsedStart.getTime())) {
+        setError("Please enter a valid Date & Time.");
+        return;
+      }
+      startsAtIso = parsedStart.toISOString();
+    }
+
+    let deadlineIso: string | null = null;
+    if (registrationDeadline) {
+      const parsedDeadline = new Date(registrationDeadline);
+      if (Number.isNaN(parsedDeadline.getTime())) {
+        setError("Please enter a valid Registration Deadline date.");
+        return;
+      }
+      deadlineIso = parsedDeadline.toISOString();
+    }
+
+    const parsedMaxVolunteers = maxVolunteers ? Number(maxVolunteers) : null;
+    if (parsedMaxVolunteers !== null && (!Number.isInteger(parsedMaxVolunteers) || parsedMaxVolunteers < 1)) {
+      setError("Max Capacity must be a positive whole number.");
       return;
     }
 
     setSavingMode(publish ? "publish" : "draft");
-    setError("");
 
     const payload: CreateInitiativePayload = {
-      title,
+      title: trimmedTitle,
       type,
       action_type: actionType,
       category,
       related_complaint_id: relatedComplaintId || null,
-      description,
-      organization_name: organizationName || undefined,
-      objective,
-      location,
+      description: trimmedDescription,
+      organization_name: organizationName.trim() || undefined,
+      objective: trimmedObjective,
+      location: trimmedLocation,
       latitude: latitude ? parseFloat(latitude) : null,
       longitude: longitude ? parseFloat(longitude) : null,
-      starts_at: new Date(startsAt).toISOString(),
-      expected_duration: expectedDuration || undefined,
-      registration_deadline: registrationDeadline ? new Date(registrationDeadline).toISOString() : null,
-      volunteer_requirements: volunteerRequirements || undefined,
-      max_volunteers: maxVolunteers ? parseInt(maxVolunteers, 10) : null,
-      contact_info: contactInfo || undefined,
-      participation_instructions: participationInstructions || undefined,
+      starts_at: startsAtIso,
+      expected_duration: expectedDuration.trim() || undefined,
+      registration_deadline: deadlineIso,
+      volunteer_requirements: volunteerRequirements.trim() || undefined,
+      max_volunteers: parsedMaxVolunteers,
+      contact_info: contactInfo.trim() || undefined,
+      participation_instructions: participationInstructions.trim() || undefined,
       publish,
     };
 
@@ -206,12 +265,8 @@ function CreateInitiativeForm({
   const actionOptions = type === "event" ? EVENT_ACTIONS : CAMPAIGN_ACTIONS;
 
   return (
-      <div className="space-y-4 max-h-[75vh] overflow-y-auto pr-1">
-        {error && (
-          <div role="alert" className="p-3 rounded-xl bg-danger/10 border border-danger/30 text-sm text-danger">
-            {error}
-          </div>
-        )}
+      <div className="flex flex-col gap-4">
+        <div className="space-y-4 max-h-[54vh] overflow-y-auto pr-1">
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <Input
@@ -422,35 +477,44 @@ function CreateInitiativeForm({
             </span>
           </label>
         )}
+        </div>
 
-        <div className="flex flex-wrap items-center justify-end gap-2 pt-3 border-t border-border">
-          <Button type="button" variant="secondary" size="sm" onClick={onClose}>
-            {t("common.cancel")}
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            loading={savingMode === "draft"}
-            disabled={savingMode !== null}
-            onClick={() => {
-              void handleSave(false);
-            }}
-          >
-            {t("comm.init.saveDraftBtn")}
-          </Button>
-          <Button
-            type="button"
-            variant="primary"
-            size="sm"
-            loading={savingMode === "publish"}
-            disabled={savingMode !== null}
-            onClick={() => {
-              void handleSave(true);
-            }}
-          >
-            {t("comm.init.publishBtn")}
-          </Button>
+        <div className="space-y-3 pt-3 border-t border-border bg-bg-elevated">
+          {error && (
+            <div role="alert" className="p-3 rounded-xl bg-danger/10 border border-danger/30 text-sm text-danger">
+              {error}
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <Button type="button" variant="secondary" size="sm" onClick={onClose}>
+              {t("common.cancel")}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              loading={savingMode === "draft"}
+              disabled={savingMode !== null}
+              onClick={() => {
+                void handleSave(false);
+              }}
+            >
+              {t("comm.init.saveDraftBtn")}
+            </Button>
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              loading={savingMode === "publish"}
+              disabled={savingMode !== null}
+              onClick={() => {
+                void handleSave(true);
+              }}
+            >
+              {t("comm.init.publishBtn")}
+            </Button>
+          </div>
         </div>
       </div>
   );

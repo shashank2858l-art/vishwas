@@ -512,6 +512,12 @@ export default function CommunityFeedPage() {
       }
       return next;
     });
+    setMyCreatedInitiatives((prev) => {
+      if (!updated.can_manage && !prev.some((item) => item.id === updated.id)) {
+        return prev;
+      }
+      return [updated, ...prev.filter((item) => item.id !== updated.id)];
+    });
     void loadUserCivicData();
   };
 
@@ -1319,6 +1325,11 @@ export default function CommunityFeedPage() {
         availableComplaints={complaints}
         onSaved={(saved) => {
           handleSyncInitiative(saved);
+          if (saved.status === "draft") {
+            setActiveTab("participation");
+          } else if (saved.status === "approved") {
+            setActiveTab("events");
+          }
           setActionNotice({
             type: "success",
             text:

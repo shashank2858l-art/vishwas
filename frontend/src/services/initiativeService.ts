@@ -31,7 +31,7 @@ export interface CreateInitiativePayload {
   location: string;
   latitude?: number | null;
   longitude?: number | null;
-  starts_at: string;
+  starts_at?: string;
   expected_duration?: string;
   registration_deadline?: string | null;
   volunteer_requirements?: string;

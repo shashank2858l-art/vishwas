@@ -289,6 +289,36 @@ async function enrichInitiatives(initiatives, currentUser = null, options = {}) 
   });
 }
 
+const DRAFT_TEXT_DEFAULTS = {
+  description: 'Draft description pending.',
+  objective: 'Draft objective pending.',
+  location: 'TBD',
+};
+
+function assertReadyToPublish(record) {
+  const title = String(record?.title || '').trim();
+  const objective = String(record?.objective || '').trim();
+  const description = String(record?.description || '').trim();
+  const location = String(record?.location || '').trim();
+  const startsAt = record?.starts_at ? new Date(record.starts_at) : null;
+
+  if (title.length < 5 || title.length > 180) {
+    throw AppError.badRequest('Title must be 5-180 characters before publishing');
+  }
+  if (objective.length < 10 || objective.length > 1000 || objective === DRAFT_TEXT_DEFAULTS.objective) {
+    throw AppError.badRequest('Objective must be at least 10 characters before publishing');
+  }
+  if (description.length < 20 || description.length > 5000 || description === DRAFT_TEXT_DEFAULTS.description) {
+    throw AppError.badRequest('Description must be at least 20 characters before publishing');
+  }
+  if (location.length < 3 || location.length > 300 || location === DRAFT_TEXT_DEFAULTS.location) {
+    throw AppError.badRequest('Location must be at least 3 characters before publishing');
+  }
+  if (!startsAt || Number.isNaN(startsAt.getTime())) {
+    throw AppError.badRequest('Valid start date & time is required before publishing');
+  }
+}
+
 const InitiativeService = {
   /**
    * Create a new initiative (saved as draft or submitted as pending_review / approved).
@@ -309,19 +339,19 @@ const InitiativeService = {
       ngo_id: org.id,
       created_by: user.id,
       related_complaint_id: payload.related_complaint_id || null,
-      title: payload.title.trim(),
-      type: payload.type,
+      title: String(payload.title || '').trim() || 'Untitled Draft',
+      type: payload.type || 'event',
       action_type:
         payload.action_type ||
         (payload.type === 'campaign' ? 'peaceful_march' : 'cleaning_drive'),
-      category: payload.category,
-      description: payload.description.trim(),
+      category: payload.category || 'community',
+      description: String(payload.description || '').trim() || DRAFT_TEXT_DEFAULTS.description,
       organization_name: payload.organization_name?.trim() || org.name,
-      objective: payload.objective.trim(),
-      location: payload.location.trim(),
+      objective: String(payload.objective || '').trim() || DRAFT_TEXT_DEFAULTS.objective,
+      location: String(payload.location || '').trim() || DRAFT_TEXT_DEFAULTS.location,
       latitude: typeof payload.latitude === 'number' ? payload.latitude : null,
       longitude: typeof payload.longitude === 'number' ? payload.longitude : null,
-      starts_at: payload.starts_at,
+      starts_at: payload.starts_at || new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
       expected_duration: payload.expected_duration?.trim() || null,
       registration_deadline: payload.registration_deadline || null,
       volunteer_requirements: payload.volunteer_requirements?.trim() || null,
@@ -331,6 +361,10 @@ const InitiativeService = {
       media_urls: Array.isArray(payload.media_urls) ? payload.media_urls : [],
       status: initialStatus,
     };
+
+    if (publishRequested) {
+      assertReadyToPublish(record);
+    }
 
     const created = await CommunityInitiativeModel.create(record);
 
@@ -400,6 +434,10 @@ const InitiativeService = {
       }
     }
 
+    if (payload.publish === true || existing.status === INITIATIVE_STATUS.APPROVED) {
+      assertReadyToPublish({ ...existing, ...updates });
+    }
+
     if (payload.publish === true) {
       updates.status =
         user.role === ROLES.ADMIN
@@ -407,6 +445,12 @@ const InitiativeService = {
           : INITIATIVE_STATUS.PENDING_REVIEW;
     } else if (payload.publish === false && existing.status !== INITIATIVE_STATUS.APPROVED) {
       updates.status = INITIATIVE_STATUS.DRAFT;
+    }
+
+    if ((updates.status || existing.status) === INITIATIVE_STATUS.DRAFT) {
+      for (const [key, fallback] of Object.entries(DRAFT_TEXT_DEFAULTS)) {
+        if (updates[key] === null) updates[key] = fallback;
+      }
     }
 
     const updated = await CommunityInitiativeModel.update(id, updates);
@@ -436,6 +480,7 @@ const InitiativeService = {
     }
 
     assertSafeContent(existing);
+    assertReadyToPublish(existing);
 
     const nextStatus =
       user.role === ROLES.ADMIN
@@ -942,6 +987,10 @@ const InitiativeService = {
       (!moderationNote || moderationNote.trim().length < 5)
     ) {
       throw AppError.badRequest('A moderation note (at least 5 characters) is required when rejecting or flagging');
+    }
+
+    if (decision === INITIATIVE_STATUS.APPROVED) {
+      assertReadyToPublish(existing);
     }
 
     const updated = await CommunityInitiativeModel.update(initiativeId, {
