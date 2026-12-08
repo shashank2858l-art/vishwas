@@ -412,3 +412,28 @@ test('test receipts add demo campaign progress without changing real fundraiser 
   env.razorpayKeyId = 'rzp_live_unit_key';
   assert.deepEqual((await FundraiserService.list()).data, [campaign]);
 });
+
+test('admin campaign progress matches public demo totals and test receipts stay out of the live ledger', async (t) => {
+  const campaign = { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', raised_amount: 0, donor_count: 0, status: 'active' };
+  const demo = { id: 'demo-receipt', payment_status: 'test_verified' };
+  const live = { id: 'live-payment', payment_status: 'verified' };
+  const key = env.razorpayKeyId;
+  env.razorpayKeyId = 'rzp_test_unit_key';
+  t.after(() => { env.razorpayKeyId = key; });
+  t.mock.method(FundraiserModel, 'list', async () => ({ data: [campaign], count: 1 }));
+  t.mock.method(FundraiserModel, 'findById', async () => campaign);
+  t.mock.method(DonationModel, 'getTestTotals', async () => new Map([[campaign.id, { amount: 503, count: 3 }]]));
+  t.mock.method(DonationModel, 'listAllVerified', async (limit, mode) => {
+    assert.equal(limit, 100);
+    return mode === 'test' ? [demo] : [live];
+  });
+  const admin = await FundraiserService.adminList();
+  assert.deepEqual(admin.data, (await FundraiserService.list()).data);
+  assert.equal(admin.data[0].demo_raised_amount, 503);
+  assert.equal(admin.data[0].raised_amount, 0);
+  await assert.rejects(FundraiserService.adminMarkCollected(campaign.id, 'Demo only', adminUser.id), { statusCode: 400 });
+  assert.deepEqual(await FundraiserService.adminListDonations(100, 'test'), [demo]);
+  assert.deepEqual(await FundraiserService.adminListDonations(), [live]);
+  env.razorpayKeyId = 'rzp_live_unit_key';
+  assert.deepEqual(await FundraiserService.adminListDonations(100, 'test'), []);
+});

@@ -200,9 +200,10 @@ const AdminController = {
 
   async listDonations(req, res, next) {
     try {
-      const limit = parseInt(req.query.limit, 10) || 100;
-      const donations = await FundraiserService.adminListDonations(limit);
-      return sendSuccess(res, donations, 'Verified donations retrieved');
+      const limit = Math.max(1, Math.min(100, parseInt(req.query.limit, 10) || 100));
+      const mode = req.query.mode === 'test' ? 'test' : 'live';
+      const donations = await FundraiserService.adminListDonations(limit, mode);
+      return sendSuccess(res, donations, 'Donation receipts retrieved');
     } catch (err) {
       next(err);
     }

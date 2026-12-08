@@ -89,6 +89,15 @@ function AdminDashboard() {
   const [initiatives, setInitiatives] = useState<CommunityInitiative[]>([]);
   const [fundraisers, setFundraisers] = useState<AdminFundraiser[]>([]);
   const [donations, setDonations] = useState<AdminDonation[]>([]);
+  const [demoDonations, setDemoDonations] = useState<AdminDonation[]>([]);
+  const [donationView, setDonationView] = useState<"test" | "live">(
+    process.env.NEXT_PUBLIC_RAZORPAY_MODE === "test" ? "test" : "live",
+  );
+  const [unavailableSections, setUnavailableSections] = useState<string[]>([]);
+  const testMode = process.env.NEXT_PUBLIC_RAZORPAY_MODE === "test";
+  const showTestLedger = testMode && donationView === "test";
+  const ledger = showTestLedger ? demoDonations : donations;
+  const demoTotal = fundraisers.reduce((total, fund) => total + (fund.demo_raised_amount ?? 0), 0);
   const [charityFilter, setCharityFilter] = useState<'all' | 'pending_approval' | 'active' | 'goal_reached' | 'collected' | 'rejected'>('all');
   const [charityRejectTarget, setCharityRejectTarget] = useState<AdminFundraiser | null>(null);
   const [charityRejectReason, setCharityRejectReason] = useState("");
@@ -131,30 +140,39 @@ function AdminDashboard() {
     setIsLoading(true);
     setLoadError("");
     try {
-      const [statsRes, complaintsRes, charityRes, assigneeList, ngoList, initList, fundraiserList, donationList] = await Promise.all([
-        adminService.getDashboardStats().catch(() => null),
+      const requests = [
+        adminService.getDashboardStats(),
         complaintService.list({ page: 1, limit: 100 }),
-        api.get("/fundraisers/total-raised").catch(() => null) as Promise<{ data?: { total?: number } } | null>,
-        adminService.getAssignees().catch(() => []),
-        adminService.listNgos().catch(() => []),
-        adminService.listInitiatives().catch(() => []),
-        adminService.listFundraisers().catch(() => []),
-        adminService.listDonations(100).catch(() => []),
-      ]);
+        api.get("/fundraisers/total-raised") as Promise<{ data?: { total?: number } }>,
+        adminService.getAssignees(),
+        adminService.listNgos(),
+        adminService.listInitiatives(),
+        adminService.listFundraisers(),
+        adminService.listDonations(100),
+        testMode ? adminService.listDonations(100, "test") : Promise.resolve([] as AdminDonation[]),
+      ] as const;
+      const sections = ["Dashboard statistics", "Complaints", "Live charity totals", "Assignees",
+        "NGO verifications", "Community initiatives", "Charity funds", "Live donations", "Test receipts"];
+      const results = await Promise.allSettled(requests);
+      const [statsRes, complaintsRes, charityRes, assigneeList, ngoList, initList, fundraiserList, donationList, demoList] = results;
+      setUnavailableSections(sections.filter((_, index) => results[index].status === "rejected"));
 
-      if (statsRes) setStats(statsRes);
-      if (charityRes?.data?.total != null) setCharityTotal(charityRes.data.total);
-      setAssignees(assigneeList);
-      setNgos(ngoList);
-      setInitiatives(initList);
-      setFundraisers(fundraiserList);
-      setDonations(donationList);
+      if (statsRes.status === "fulfilled") setStats(statsRes.value);
+      if (charityRes.status === "fulfilled" && charityRes.value.data?.total != null) {
+        setCharityTotal(charityRes.value.data.total);
+      }
+      if (assigneeList.status === "fulfilled") setAssignees(assigneeList.value);
+      if (ngoList.status === "fulfilled") setNgos(ngoList.value);
+      if (initList.status === "fulfilled") setInitiatives(initList.value);
+      if (fundraiserList.status === "fulfilled") setFundraisers(fundraiserList.value);
+      if (donationList.status === "fulfilled") setDonations(donationList.value);
+      if (demoList.status === "fulfilled") setDemoDonations(demoList.value);
 
-      if (complaintsRes?.data) {
-        const mapped = complaintsRes.data.map((c: ApiComplaint) => mapApiComplaintToFrontend(c));
+      if (complaintsRes.status === "fulfilled" && complaintsRes.value?.data) {
+        const mapped = complaintsRes.value.data.map((c: ApiComplaint) => mapApiComplaintToFrontend(c));
         setComplaints(mapped);
 
-        if (!statsRes) {
+        if (statsRes.status === "rejected") {
           const total = mapped.length;
           const byStatus: Record<string, number> = {};
           mapped.forEach((c: Complaint) => {
@@ -168,7 +186,7 @@ function AdminDashboard() {
     } finally {
       setIsLoading(false);
     }
-  }, [t]);
+  }, [t, testMode]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -434,6 +452,12 @@ function AdminDashboard() {
           <p className="text-text-secondary">{t("admin.overview")}</p>
         </motion.div>
 
+        {unavailableSections.length > 0 && (
+          <div role="alert" className="mb-4 rounded-xl border border-warning/30 bg-warning/10 p-3 text-sm">
+            Could not refresh {unavailableSections.join(", ")}. Use Refresh to try again.
+          </div>
+        )}
+
         {actionNotice && (
           <div
             role="status"
@@ -458,7 +482,7 @@ function AdminDashboard() {
             { label: t("admin.stat.inProgress"), value: computedStats.inProgress, icon: Users, color: "text-sky-400" },
             { label: t("admin.stat.resolved"), value: computedStats.resolved, icon: CheckCircle2, color: "text-success" },
             { label: t("admin.stat.critical"), value: computedStats.critical, icon: AlertTriangle, color: "text-danger" },
-            { label: t("admin.stat.charity"), value: formatCurrency(charityTotal), icon: Heart, color: "text-accent", onClick: () => setActiveTab('charity') },
+            { label: testMode ? "Demo charity raised" : t("admin.stat.charity"), value: formatCurrency(testMode ? demoTotal : charityTotal), icon: Heart, color: "text-accent", onClick: () => setActiveTab('charity') },
           ].map((stat) => (
             <Card
               key={stat.label}
@@ -747,8 +771,11 @@ function AdminDashboard() {
                 </p>
               </Card>
               <Card variant="outline" padding="md">
-                <p className="text-xs font-semibold uppercase text-text-muted">Verified Razorpay Raised</p>
-                <p className="text-2xl font-bold text-text-primary mt-1">{formatCurrency(charityTotal)}</p>
+                <p className="text-xs font-semibold uppercase text-text-muted">
+                  {testMode ? "Demo raised" : "Verified Razorpay Raised"}
+                </p>
+                <p className="text-2xl font-bold text-text-primary mt-1">{formatCurrency(testMode ? demoTotal : charityTotal)}</p>
+                {testMode && <p className="text-xs text-text-muted">Live raised {formatCurrency(charityTotal)}</p>}
               </Card>
             </div>
 
@@ -790,7 +817,9 @@ function AdminDashboard() {
                   {fundraisers
                     .filter((f) => charityFilter === "all" || f.status === charityFilter)
                     .map((fund) => {
-                      const pct = fund.goal_amount > 0 ? Math.min(100, Math.round((fund.raised_amount / fund.goal_amount) * 100)) : 0;
+                      const showDemo = testMode && fund.demo_raised_amount !== undefined;
+                      const raised = showDemo ? fund.demo_raised_amount ?? 0 : fund.raised_amount;
+                      const pct = fund.goal_amount > 0 ? Math.min(100, (raised / fund.goal_amount) * 100) : 0;
                       const readyToCollect =
                         fund.status === "goal_reached" ||
                         fund.status === "completed" ||
@@ -825,8 +854,8 @@ function AdminDashboard() {
                             <p className="text-sm text-text-secondary line-clamp-2">{fund.description}</p>
                             <div className="max-w-md pt-1">
                               <div className="flex justify-between text-xs font-medium mb-1">
-                                <span className="text-accent">Raised: {formatCurrency(fund.raised_amount)}</span>
-                                <span className="text-text-muted">Goal: {formatCurrency(fund.goal_amount)} ({pct}%)</span>
+                                <span className="text-accent">{showDemo ? "Demo raised" : "Raised"} {formatCurrency(raised)}</span>
+                                <span className="text-text-muted">Goal {formatCurrency(fund.goal_amount)} ({Math.round(pct)}%)</span>
                               </div>
                               <div className="h-1.5 w-full bg-bg-surface rounded-full overflow-hidden">
                                 <div className="h-full bg-accent" style={{ width: `${pct}%` }} />
@@ -835,6 +864,7 @@ function AdminDashboard() {
                             <div className="flex flex-wrap items-center gap-3 text-xs text-text-muted pt-1">
                               <span>By: {fund.creator_name}{fund.creator_email ? ` (${fund.creator_email})` : ""}</span>
                               <span>•</span>
+                              {showDemo && <span>{fund.demo_donor_count ?? 0} test payments</span>}
                               <span>{fund.donor_count} verified donors</span>
                               <span>•</span>
                               <span>{formatDateTime(fund.created_at)}</span>
@@ -925,14 +955,25 @@ function AdminDashboard() {
             {/* Verified Razorpay Transactions Ledger */}
             <Card variant="outline" padding="none" className="overflow-hidden border-border/50">
               <div className="px-5 py-4 border-b border-border/40 bg-bg-surface">
-                <h3 className="font-bold text-text-primary">Verified Razorpay Transactions (₹1+)</h3>
-                <p className="text-xs text-text-muted mt-0.5">
-                  Deduplicated by unique Razorpay Payment ID. Every verified ₹1+ transaction appears below.
-                </p>
+                <h3 className="font-bold text-text-primary">
+                  {showTestLedger ? "Test Payment Receipts" : "Verified Razorpay Transactions"}
+                </h3>
+                {testMode && (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <Button type="button" size="sm" variant={showTestLedger ? "primary" : "outline"}
+                      aria-pressed={showTestLedger} onClick={() => setDonationView("test")}>
+                      Test receipts
+                    </Button>
+                    <Button type="button" size="sm" variant={showTestLedger ? "outline" : "primary"}
+                      aria-pressed={!showTestLedger} onClick={() => setDonationView("live")}>
+                      Live transactions
+                    </Button>
+                  </div>
+                )}
               </div>
-              {donations.length === 0 ? (
+              {ledger.length === 0 ? (
                 <div className="p-10 text-center text-text-muted text-sm">
-                  No verified Razorpay transactions recorded yet.
+                  {showTestLedger ? "No test receipts recorded yet." : "No verified Razorpay transactions recorded yet."}
                 </div>
               ) : (
                 <div className="overflow-x-auto">
@@ -942,13 +983,13 @@ function AdminDashboard() {
                         <th className="px-4 py-3">Donor</th>
                         <th className="px-4 py-3">Campaign</th>
                         <th className="px-4 py-3">Amount</th>
-                        <th className="px-4 py-3">Razorpay Payment ID</th>
+                        <th className="px-4 py-3">{showTestLedger ? "Test receipt reference" : "Razorpay Payment ID"}</th>
                         <th className="px-4 py-3">Status</th>
                         <th className="px-4 py-3">Verified At</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border/40">
-                      {donations.map((d) => (
+                      {ledger.map((d) => (
                         <tr key={d.id} className="hover:bg-bg-surface/50">
                           <td className="px-4 py-3">
                             <p className="font-medium text-text-primary">{d.donor_name}</p>
@@ -961,10 +1002,12 @@ function AdminDashboard() {
                             {formatCurrency(d.amount)}
                           </td>
                           <td className="px-4 py-3 font-mono text-xs text-text-secondary">
-                            {d.razorpay_payment_id || "—"}
+                            {d.razorpay_payment_id || (showTestLedger ? d.id : "—")}
                           </td>
                           <td className="px-4 py-3">
-                            <Badge variant="success" size="sm">Verified</Badge>
+                            <Badge variant={showTestLedger ? "outline" : "success"} size="sm">
+                              {showTestLedger ? "Test payment" : "Verified"}
+                            </Badge>
                           </td>
                           <td className="px-4 py-3 text-xs text-text-muted">
                             {formatDateTime(d.verified_at || d.created_at)}

@@ -122,11 +122,11 @@ const DonationModel = {
    * @param {number} limit
    * @returns {Promise<Array>}
    */
-  async listAllVerified(limit = 100) {
+  async listAllVerified(limit = 100, mode = 'live') {
     const { data, error } = await supabaseAdmin
       .from(TABLE)
       .select('*, fundraiser:fundraisers(id, title, category, status, goal_amount, raised_amount)')
-      .eq('payment_status', 'verified')
+      .eq('payment_status', mode === 'test' ? 'test_verified' : 'verified')
       .order('created_at', { ascending: false })
       .limit(limit);
 

@@ -44,6 +44,8 @@ export interface AdminFundraiser {
   creator_email: string | null;
   status: string;
   donor_count: number;
+  demo_raised_amount?: number;
+  demo_donor_count?: number;
   rejection_reason?: string | null;
   approved_at?: string | null;
   collected_at?: string | null;
@@ -203,8 +205,8 @@ export const adminService = {
     return res.data || [];
   },
 
-  async listDonations(limit = 100) {
-    const res = (await api.get(`/admin/donations?limit=${limit}`)) as ApiResponse<AdminDonation[]>;
+  async listDonations(limit = 100, mode: "live" | "test" = "live") {
+    const res = (await api.get(`/admin/donations?limit=${limit}&mode=${mode}`)) as ApiResponse<AdminDonation[]>;
     return res.data || [];
   },
 

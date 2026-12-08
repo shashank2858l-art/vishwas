@@ -32,6 +32,20 @@ function validateRazorpayOrder(order, orderId, fundraiserId, user) {
   }
 }
 
+async function withDemoTotals(result) {
+  if (!env.razorpayKeyId.startsWith('rzp_test_') || !result.data.length) return result;
+
+  const totals = await DonationModel.getTestTotals(result.data.map(campaign => campaign.id));
+  return {
+    ...result,
+    data: result.data.map(campaign => ({
+      ...campaign,
+      demo_raised_amount: totals.get(campaign.id)?.amount ?? 0,
+      demo_donor_count: totals.get(campaign.id)?.count ?? 0,
+    })),
+  };
+}
+
 const FundraiserService = {
   /**
    * Create a new fundraiser request (starts in pending_approval until admin approves).
@@ -100,18 +114,7 @@ const FundraiserService = {
         FUNDRAISER_STATUS.COLLECTED,
       ];
     }
-    const result = await FundraiserModel.list(queryFilters, page, limit);
-    if (!env.razorpayKeyId.startsWith('rzp_test_') || !result.data.length) return result;
-
-    const totals = await DonationModel.getTestTotals(result.data.map(campaign => campaign.id));
-    return {
-      ...result,
-      data: result.data.map(campaign => ({
-        ...campaign,
-        demo_raised_amount: totals.get(campaign.id)?.amount ?? 0,
-        demo_donor_count: totals.get(campaign.id)?.count ?? 0,
-      })),
-    };
+    return withDemoTotals(await FundraiserModel.list(queryFilters, page, limit));
   },
 
   /**
@@ -401,14 +404,15 @@ const FundraiserService = {
    * Admin: list all fundraisers across all statuses for the Charity Funds queue.
    */
   async adminList(filters = {}) {
-    return FundraiserModel.list(filters, 1, 100);
+    return withDemoTotals(await FundraiserModel.list(filters, 1, 100));
   },
 
   /**
    * Admin: list all verified Razorpay donations.
    */
-  async adminListDonations(limit = 100) {
-    return DonationModel.listAllVerified(limit);
+  async adminListDonations(limit = 100, mode = 'live') {
+    if (mode === 'test' && !env.razorpayKeyId.startsWith('rzp_test_')) return [];
+    return DonationModel.listAllVerified(limit, mode);
   },
 
   /**
