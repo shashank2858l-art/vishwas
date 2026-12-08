@@ -58,7 +58,7 @@ export function Footer() {
                 <ul className="list-unstyled f_list">
                   <li><Link href="/submit">{t("footer.report") || "Report an Issue"}</Link></li>
                   <li><Link href="/track">{t("footer.trackComplaint") || "Track Complaint"}</Link></li>
-                  <li><Link href="/dashboard">{t("footer.dashboard") || "Public Dashboard"}</Link></li>
+                  <li><Link href="/community">{t("footer.dashboard") || "Public Dashboard"}</Link></li>
                   <li><Link href="#">{t("footer.guidelines") || "Community Guidelines"}</Link></li>
                   <li><Link href="#">{t("footer.stories") || "Success Stories"}</Link></li>
                 </ul>
