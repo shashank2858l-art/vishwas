@@ -147,7 +147,7 @@ export function mapFrontendComplaintToApi(complaint: {
     raw_text: complaint.rawText,
     category: complaint.category,
     priority: complaint.priority || "medium",
-    location: complaint.location || undefined,
+    location: complaint.location?.trim() || undefined,
     anonymous: complaint.reportingMode === "anonymous",
     proxy_mode: complaint.reportingMode === "proxy",
     proxy_reporter: complaint.reportingMode === "proxy" ? complaint.proxyReporter : undefined,

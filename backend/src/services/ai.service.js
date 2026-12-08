@@ -51,9 +51,9 @@ Analyze the citizen complaint and return ONLY valid JSON with these fields:
 }
 
 DECISION RULES:
-- auto_publish: Genuine complaint about civic/municipal issues (water, roads, sanitation, ration, etc.) with clear details. Authenticity >= 60, Spam <= 30.
-- pending_review: Genuine but sensitive (corruption, harassment, abuse, crime, high-impact allegations, claims without evidence). OR authenticity 40-60. OR public_safety_risk is true.
-- rejected: Nonsense text, gibberish, empty/meaningless, pure abuse toward platform, meme descriptions, test messages. Spam >= 70 OR authenticity <= 25.
+- auto_publish: Genuine complaint about civic/municipal issues (water, roads, sanitation, ration, etc.) with clear details AND a real location where the issue occurred. Authenticity >= 60, Spam <= 30.
+- pending_review: Genuine with a real location, but sensitive (corruption, harassment, abuse, crime, high-impact allegations, claims without evidence). OR authenticity 40-60. OR public_safety_risk is true.
+- rejected: Nonsense text, gibberish, empty/meaningless, pure abuse toward platform, meme descriptions, test messages, OR Location is missing ("not specified", blank), placeholder/meaningless ("na", "none", "unknown", "test", "xyz", "anywhere", "nothing"), or invalid/gibberish. Any complaint without a valid location where the issue happened MUST be treated as spam (is_spam: true, spam_score >= 85, authenticity_score <= 15, publish_decision: "rejected") with rejection_reason explaining that the issue location is required. Spam >= 70 OR authenticity <= 25.
 
 PRIORITY RULES:
 - critical: Active crime, violence, fire, medical emergency, child/women danger, severe corruption affecting many
@@ -67,10 +67,106 @@ ${Object.entries(DEPARTMENTS).map(([k, v]) => `- ${k}: ${v}`).join('\n')}
 Return ONLY the JSON object. No markdown, no explanation.`;
 
 /* ══════════════════════════════════════════════
+   LOCATION VALIDATION & SPAM ENFORCEMENT
+   ══════════════════════════════════════════════ */
+
+const INVALID_LOCATION_PLACEHOLDERS = new Set([
+  'na',
+  'n/a',
+  'none',
+  'nil',
+  'null',
+  'no',
+  'no location',
+  'not specified',
+  'not given',
+  'unknown',
+  'anywhere',
+  'somewhere',
+  'nothing',
+  'idk',
+  'dont know',
+  "don't know",
+  'test',
+  'testing',
+  'asdf',
+  'qwerty',
+  'abc',
+  'xyz',
+  '123',
+  '1234',
+  '12345',
+  'spam',
+  'fake',
+  'lol',
+  'haha',
+  'ok',
+  'okay',
+  'here',
+  'there',
+]);
+
+function validateComplaintLocation(location) {
+  const raw = String(location || '').trim();
+  if (!raw) {
+    return {
+      valid: false,
+      reason: 'Missing issue location. Please specify the street, ward, area, or landmark where the issue occurred; reports without a location are rejected as spam.',
+    };
+  }
+
+  const normalized = raw.toLowerCase().replace(/\s+/g, ' ');
+  const alphaNum = normalized.replace(/[^\p{L}\p{N}]/gu, '');
+  if (alphaNum.length < 3) {
+    return {
+      valid: false,
+      reason: 'Invalid issue location. Please provide a clear street, ward, area, or landmark where the issue occurred; reports without a valid location are rejected as spam.',
+    };
+  }
+
+  if (INVALID_LOCATION_PLACEHOLDERS.has(normalized) || INVALID_LOCATION_PLACEHOLDERS.has(alphaNum)) {
+    return {
+      valid: false,
+      reason: 'Missing or placeholder issue location. Please provide the actual location where the issue occurred; reports without a valid location are rejected as spam.',
+    };
+  }
+
+  if (/(.)\1{4,}/.test(normalized)) {
+    return {
+      valid: false,
+      reason: 'Invalid gibberish location. Please provide the real location where the issue occurred; reports without a valid location are rejected as spam.',
+    };
+  }
+
+  return { valid: true, reason: null };
+}
+
+function enforceLocationSpamPolicy(analysis, rawText, location) {
+  const locationCheck = validateComplaintLocation(location);
+  if (locationCheck.valid) return analysis;
+
+  return {
+    ...analysis,
+    authenticity_score: Math.min(Number(analysis.authenticity_score ?? 15), 15),
+    spam_score: Math.max(Number(analysis.spam_score ?? 0), 92),
+    is_spam: true,
+    publish_decision: 'rejected',
+    rejection_reason: locationCheck.reason,
+    summary: `[Spam Detected — Missing Location] ${String(rawText || '').slice(0, 120)}`,
+    key_issues: Array.isArray(analysis.key_issues) && analysis.key_issues.length > 0
+      ? [...new Set([...analysis.key_issues, 'missing location'])]
+      : ['missing location'],
+    moderation_notes: analysis.moderation_notes
+      ? `${analysis.moderation_notes} | Rejected: missing/invalid location (treated as spam)`
+      : 'Rejected: missing/invalid location (treated as spam)',
+  };
+}
+
+/* ══════════════════════════════════════════════
    RULE ENGINE FALLBACK
    ══════════════════════════════════════════════ */
 
-function runRuleEngineFallback(rawText, category) {
+function runRuleEngineFallback(rawText, category, location) {
   const text = (rawText || '').toLowerCase().trim();
   const wordCount = text.split(/\s+/).filter(Boolean).length;
 
@@ -113,7 +209,9 @@ function runRuleEngineFallback(rawText, category) {
   const isTooShort = wordCount < 5 && civicScore === 0;
   const isNonsense = noiseScore > 0 && civicScore === 0;
   const isNoCivicRelevance = civicScore === 0 && wordCount < 15;
-  const isLikelySpam = isGibberish || isTooShort || isNonsense || isNoCivicRelevance;
+  const locationCheck = validateComplaintLocation(location);
+  const isMissingLocation = !locationCheck.valid;
+  const isLikelySpam = isGibberish || isTooShort || isNonsense || isNoCivicRelevance || isMissingLocation;
 
   // ── AUTHENTICITY SCORING ──────────────────────────
   let authenticity = 20; // Start low, build up with evidence
@@ -176,7 +274,8 @@ function runRuleEngineFallback(rawText, category) {
 
   if (isLikelySpam) {
     publishDecision = 'rejected';
-    if (isGibberish) rejectionReason = 'Your submission contains gibberish text. Please describe a real civic issue clearly.';
+    if (isMissingLocation) rejectionReason = locationCheck.reason;
+    else if (isGibberish) rejectionReason = 'Your submission contains gibberish text. Please describe a real civic issue clearly.';
     else if (isTooShort) rejectionReason = 'Your complaint is too short. Please provide at least a few sentences describing the problem, location, and impact.';
     else if (isNonsense) rejectionReason = 'Your submission does not appear to describe a civic issue. Please report a genuine public concern.';
     else rejectionReason = 'Your submission could not be identified as a civic grievance. Please provide more details about the problem.';
@@ -193,7 +292,9 @@ function runRuleEngineFallback(rawText, category) {
   // Generate smart summary
   let summary;
   if (isLikelySpam) {
-    summary = `[Spam Detected] ${rawText.slice(0, 100)}`;
+    summary = isMissingLocation
+      ? `[Spam Detected — Missing Location] ${rawText.slice(0, 100)}`
+      : `[Spam Detected] ${rawText.slice(0, 100)}`;
   } else {
     const issues = civicMatches.slice(0, 3).join(', ');
     summary = issues
@@ -201,7 +302,7 @@ function runRuleEngineFallback(rawText, category) {
       : rawText.slice(0, 200);
   }
 
-  return {
+  const baseResult = {
     summary,
     english_translation: null,
     category: detectedCategory,
@@ -218,9 +319,11 @@ function runRuleEngineFallback(rawText, category) {
     rejection_reason: rejectionReason,
     department,
     key_issues: civicScore > 0 ? civicMatches.slice(0, 5) : noiseScore > 0 ? ['non-civic content'] : ['unclassified'],
-    moderation_notes: `Rule-engine: civic_score=${civicScore}, noise_score=${noiseScore}, word_count=${wordCount}, spam=${isLikelySpam}`,
+    moderation_notes: `Rule-engine: civic_score=${civicScore}, noise_score=${noiseScore}, word_count=${wordCount}, location_valid=${locationCheck.valid}, spam=${isLikelySpam}`,
     _fallback: true,
   };
+
+  return enforceLocationSpamPolicy(baseResult, rawText, location);
 }
 
 /* ══════════════════════════════════════════════
@@ -249,7 +352,7 @@ const AIService = {
         analysis = JSON.parse(responseText);
       } catch (parseErr) {
         logger.error('AI moderation parse failed, falling back to rule engine', { error: parseErr.message });
-        return runRuleEngineFallback(rawText, category);
+        return runRuleEngineFallback(rawText, category, location);
       }
 
       // Validate and clamp values
@@ -281,12 +384,14 @@ const AIService = {
         analysis.department = DEPARTMENTS[analysis.category] || DEPARTMENTS.other;
       }
 
+      analysis = enforceLocationSpamPolicy(analysis, rawText, location);
+
       logger.info(`AI moderated: decision=${analysis.publish_decision}, priority=${analysis.priority}, authenticity=${analysis.authenticity_score}`);
       return analysis;
 
     } catch (err) {
       logger.error('Gemini API call failed, using rule engine fallback', { error: err.message });
-      return runRuleEngineFallback(rawText, category);
+      return runRuleEngineFallback(rawText, category, location);
     }
   },
 

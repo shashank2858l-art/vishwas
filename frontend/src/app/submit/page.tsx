@@ -77,6 +77,8 @@ export default function SubmitPage() {
     contact: "",
   });
   const [locationData, setLocationData] = useState("");
+  const [locBusy, setLocBusy] = useState(false);
+  const [locNotice, setLocNotice] = useState("");
 
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -342,6 +344,9 @@ export default function SubmitPage() {
                     );
                     setComplaintText(text);
                     
+                    const loc = String(r.location || r.Location || "").trim();
+                    if (loc) setLocationData(loc);
+
                     const cat = String(r.category || r.Category || "other").toLowerCase();
                     if (["water","roads","sanitation","harassment","corruption","ration","safety","abuse","other"].includes(cat)) {
                       setSelectedCategory(cat as ComplaintCategory);
@@ -599,27 +604,74 @@ export default function SubmitPage() {
                 </Card>
               )}
 
-              <Card variant="outline" padding="md" className="mb-6 space-y-3">
-                <div className="flex items-center justify-between mb-2">
-                  <p className="text-sm font-medium text-text-primary flex items-center gap-2">
-                    <MapPin size={18} className="text-accent" /> {t("submit.details.locationTitle")}
+              <Card variant="outline" padding="md" className="mb-6 space-y-3 border-accent/30">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                  <p className="text-sm font-semibold text-text-primary flex items-center gap-2">
+                    <MapPin size={18} className="text-accent" />
+                    <span>Where did the issue happen? <span className="text-danger">*</span></span>
                   </p>
-                  {reportingMode === "anonymous" && (
-                    <Badge variant="warning" size="sm">{t("submit.details.privacyBadge")}</Badge>
-                  )}
+                  <div className="flex items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      loading={locBusy}
+                      icon={<MapPin size={13} />}
+                      onClick={() => {
+                        setLocNotice("");
+                        if (!navigator.geolocation) {
+                          setLocNotice("GPS is unavailable in this browser. Please type the area or landmark.");
+                          return;
+                        }
+                        setLocBusy(true);
+                        navigator.geolocation.getCurrentPosition(
+                          (pos) => {
+                            setLocationData(
+                              `GPS: ${pos.coords.latitude.toFixed(5)}, ${pos.coords.longitude.toFixed(5)}`
+                            );
+                            setLocBusy(false);
+                          },
+                          () => {
+                            setLocNotice("Location permission denied. Please enter the street, ward, or landmark manually.");
+                            setLocBusy(false);
+                          }
+                        );
+                      }}
+                    >
+                      Use GPS
+                    </Button>
+                    {reportingMode === "anonymous" && (
+                      <Badge variant="warning" size="sm">{t("submit.details.privacyBadge")}</Badge>
+                    )}
+                  </div>
                 </div>
-                <p className="text-xs text-text-secondary mb-3">
-                  {reportingMode === "anonymous" 
-                    ? t("submit.details.locationAnonHint")
-                    : t("submit.details.locationHint")}
+                <p className="text-xs text-text-secondary">
+                  {reportingMode === "anonymous"
+                    ? `${t("submit.details.locationAnonHint")} Reports without a valid location are rejected by AI as spam.`
+                    : `${t("submit.details.locationHint")} Reports without a valid location are rejected by AI as spam.`}
                 </p>
                 <Input
                   inputSize="lg"
                   placeholder={t("submit.details.locationPh")}
                   value={locationData}
-                  onChange={(e) => setLocationData(e.target.value)}
+                  onChange={(e) => {
+                    setLocationData(e.target.value);
+                    if (locNotice) setLocNotice("");
+                  }}
                   icon={<Search size={16} />}
+                  required
                 />
+                {locNotice && (
+                  <p className="text-xs text-warning">{locNotice}</p>
+                )}
+                {locationData.trim().length < 3 && (
+                  <div className="flex items-start gap-2 p-2.5 rounded-xl bg-warning/10 border border-warning/30 text-xs text-warning">
+                    <AlertCircle size={14} className="shrink-0 mt-0.5" />
+                    <span>
+                      Please provide the exact street, area, ward, or landmark where the issue occurred — without a location, AI will reject the report as spam.
+                    </span>
+                  </div>
+                )}
               </Card>
 
               <div className="mt-8 flex justify-between">
@@ -680,6 +732,31 @@ export default function SubmitPage() {
                     <p className="text-xs text-text-muted">{t("submit.review.org", { org: proxyDetails.organization })}</p>
                   </div>
                 )}
+
+                <div className="pt-2 border-t border-border/50 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs text-text-muted uppercase tracking-wide flex items-center gap-1">
+                      <MapPin size={12} /> {t("submit.details.locationTitle")}
+                    </p>
+                    {locationData.trim().length >= 3 ? (
+                      <p className="text-sm font-medium text-text-primary mt-0.5">{locationData.trim()}</p>
+                    ) : (
+                      <p className="text-xs text-danger font-medium mt-0.5">
+                        Not provided — AI will reject this report as spam without a valid location.
+                      </p>
+                    )}
+                  </div>
+                  {locationData.trim().length < 3 && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setStep("details")}
+                    >
+                      Add Location
+                    </Button>
+                  )}
+                </div>
 
               </Card>
 

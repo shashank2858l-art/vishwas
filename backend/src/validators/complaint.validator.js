@@ -19,8 +19,9 @@ const createComplaintRules = [
     .isIn(CATEGORIES).withMessage(`Category must be one of: ${CATEGORIES.join(', ')}`),
 
   body('location')
-    .optional()
-    .isLength({ min: 2, max: 500 }).withMessage('Location must be 2-500 characters'),
+    .optional({ nullable: true, checkFalsy: true })
+    .trim()
+    .isLength({ max: 500 }).withMessage('Location must be at most 500 characters'),
 
   body('anonymous')
     .optional()
