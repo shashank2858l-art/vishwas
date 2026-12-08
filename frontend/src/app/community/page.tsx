@@ -217,6 +217,7 @@ export default function CommunityFeedPage() {
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [voteNotice, setVoteNotice] = useState("");
+  const [highlightedComplaintId, setHighlightedComplaintId] = useState<string | null>(null);
   const [actionNotice, setActionNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [showBackToTop, setShowBackToTop] = useState(false);
 
@@ -328,6 +329,33 @@ export default function CommunityFeedPage() {
     }, 0);
     return () => clearTimeout(timer);
   }, []);
+
+  // Highlight & scroll to shared complaint when ?highlight=<id_or_code> is present
+  useEffect(() => {
+    if (typeof window === "undefined" || complaints.length === 0) return;
+    const params = new URLSearchParams(window.location.search);
+    const targetParam = params.get("highlight") || params.get("complaint");
+    if (!targetParam) return;
+
+    const matched = complaints.find(
+      (c) => c.id === targetParam || c._apiId === targetParam
+    );
+    if (!matched) return;
+
+    const timer = setTimeout(() => {
+      setActiveTab("issues");
+      setSelectedCategory(null);
+      setSearchQuery("");
+      setHighlightedComplaintId(matched.id);
+      setTimeout(() => {
+        document.getElementById(`complaint-${matched.id}`)?.scrollIntoView({
+          behavior: "smooth",
+          block: "center",
+        });
+      }, 150);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [complaints]);
 
   /* Scroll-to-top visibility */
   useEffect(() => {
@@ -1130,6 +1158,14 @@ export default function CommunityFeedPage() {
                         <ComplaintPost
                           complaint={complaint}
                           onVote={handleVote}
+                          highlighted={highlightedComplaintId === complaint.id}
+                          onShared={(sharedId) => {
+                            setHighlightedComplaintId(sharedId);
+                            document.getElementById(`complaint-${sharedId}`)?.scrollIntoView({
+                              behavior: "smooth",
+                              block: "center",
+                            });
+                          }}
                           relatedInitiatives={
                             complaint._apiId ? initiativesByComplaint[complaint._apiId] || [] : []
                           }

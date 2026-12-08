@@ -13,6 +13,7 @@ const {
   updateComplaintRules,
   trackComplaintRules,
   complaintIdRule,
+  commentRules,
 } = require('../validators/complaint.validator');
 const env = require('../config/env');
 
@@ -40,6 +41,12 @@ router.post('/submit-anonymous', publicLimiter, validate(createComplaintRules), 
 
 // Public feed — for community page (no auth required)
 router.get('/feed', publicLimiter, ComplaintController.publicList);
+
+// Public comment read (anyone, including unauthenticated visitors)
+router.get('/:id/comments', publicLimiter, validate(complaintIdRule), ComplaintController.listComments);
+
+// Authenticated comment post (login required for everyone)
+router.post('/:id/comments', authenticate, validate(commentRules), ComplaintController.addComment);
 
 // Authenticated routes
 router.post('/create', authenticate, validate(createComplaintRules), ComplaintController.create);

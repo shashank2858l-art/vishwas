@@ -93,6 +93,22 @@ CREATE TABLE IF NOT EXISTS public.audit_logs (
   created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
+CREATE INDEX IF NOT EXISTS idx_audit_logs_complaint_id ON public.audit_logs(complaint_id);
+
+-- ─── COMPLAINT COMMENTS (Instagram-style Public Feed Discussion) ──
+CREATE TABLE IF NOT EXISTS public.complaint_comments (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  complaint_id UUID NOT NULL REFERENCES public.complaints(id) ON DELETE CASCADE,
+  user_id UUID NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+  author_name TEXT NOT NULL,
+  author_role TEXT NOT NULL DEFAULT 'citizen',
+  content TEXT NOT NULL,
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_complaint_comments_complaint
+  ON public.complaint_comments(complaint_id, created_at ASC);
+
 -- ─── FUNDRAISERS (Community Support) ────────────────────
 CREATE TABLE IF NOT EXISTS public.fundraisers (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -370,7 +386,7 @@ BEGIN
     'users', 'complaints', 'complaint_timeline', 'validations',
     'assignments', 'audit_logs', 'fundraisers', 'donations',
     'ngo_organizations', 'community_initiatives', 'initiative_participants',
-    'initiative_updates', 'initiative_reports'
+    'initiative_updates', 'initiative_reports', 'complaint_comments'
   ] LOOP
     EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', table_name);
     EXECUTE format('REVOKE ALL ON TABLE public.%I FROM PUBLIC, anon, authenticated', table_name);

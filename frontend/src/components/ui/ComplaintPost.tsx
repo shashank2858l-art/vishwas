@@ -1,6 +1,8 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import Link from "next/link";
+import { useRouter, usePathname } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Heart,
@@ -19,27 +21,46 @@ import {
   Sparkles,
   Link2
 } from "lucide-react";
-import type { Complaint, CommunityInitiative } from "@/lib/types";
+import type { Complaint, ComplaintComment, CommunityInitiative } from "@/lib/types";
 import { CATEGORIES, PRIORITIES } from "@/lib/constants";
 import { Badge } from "./Badge";
 import { useI18n } from "@/lib/i18n/I18nContext";
 import { useTranslate } from "@/hooks/useTranslate";
+import { useAuth } from "@/lib/auth/AuthContext";
+import { communityService } from "@/services/communityService";
 
 interface ComplaintPostProps {
   complaint: Complaint;
   onVote: (id: string) => void;
+  highlighted?: boolean;
+  onShared?: (id: string) => void;
   relatedInitiatives?: CommunityInitiative[];
   onSelectInitiative?: (initiativeId: string) => void;
 }
 
-export function ComplaintPost({ complaint, onVote, relatedInitiatives = [], onSelectInitiative }: ComplaintPostProps) {
+export function ComplaintPost({
+  complaint,
+  onVote,
+  highlighted = false,
+  onShared,
+  relatedInitiatives = [],
+  onSelectInitiative,
+}: ComplaintPostProps) {
   const [isVoting, setIsVoting] = useState(false);
 
-  // Local state for Comments & Sharing (no backend)
+  // Persisted Instagram-style comments + Community share highlight
   const [showReply, setShowReply] = useState(false);
   const [replyText, setReplyText] = useState("");
-  const [comments, setComments] = useState<{ text: string; date: Date }[]>([]);
+  const [comments, setComments] = useState<ComplaintComment[]>([]);
+  const [commentsLoaded, setCommentsLoaded] = useState(false);
+  const [loadingComments, setLoadingComments] = useState(false);
+  const [postingComment, setPostingComment] = useState(false);
+  const [commentError, setCommentError] = useState("");
   const [isCopied, setIsCopied] = useState(false);
+
+  const { isAuthenticated, user } = useAuth();
+  const router = useRouter();
+  const pathname = usePathname();
 
   const { t, formatRelativeTime, formatDateTime } = useI18n();
 
@@ -73,25 +94,97 @@ export function ComplaintPost({ complaint, onVote, relatedInitiatives = [], onSe
     setTimeout(() => setIsVoting(false), 500);
   };
 
-  const handleShare = () => {
-    const url = `${window.location.origin}/processing?id=${complaint.id}`;
-    navigator.clipboard.writeText(url);
+  const commentTargetId = complaint._apiId || complaint.id;
+  const displayCommentsCount = commentsLoaded ? comments.length : (complaint.commentsCount ?? 0);
+
+  const handleShare = async () => {
+    const sharePath = `/community?highlight=${encodeURIComponent(complaint.id)}`;
+    const shareUrl = `${window.location.origin}${sharePath}`;
+
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+    } catch {
+      // Clipboard may be unavailable in non-HTTPS contexts
+    }
+
     setIsCopied(true);
-    setTimeout(() => setIsCopied(false), 2000);
+    setTimeout(() => setIsCopied(false), 2500);
+
+    if (pathname !== "/community") {
+      router.push(sharePath);
+      return;
+    }
+
+    window.history.replaceState(null, "", sharePath);
+    onShared?.(complaint.id);
   };
 
-  const handleSubmitReply = () => {
-    if (!replyText.trim()) return;
-    setComments([...comments, { text: replyText.trim(), date: new Date() }]);
-    setReplyText("");
+  const loadComments = async () => {
+    if (!complaint._apiId) {
+      setCommentsLoaded(true);
+      return;
+    }
+    setLoadingComments(true);
+    setCommentError("");
+    try {
+      const list = await communityService.listComments(commentTargetId);
+      setComments(list);
+      setCommentsLoaded(true);
+    } catch (err) {
+      setCommentError(err instanceof Error ? err.message : "Failed to load comments.");
+    } finally {
+      setLoadingComments(false);
+    }
+  };
+
+  const handleToggleComments = () => {
+    const nextOpen = !showReply;
+    setShowReply(nextOpen);
+    if (nextOpen && !commentsLoaded) {
+      void loadComments();
+    }
+  };
+
+  const handleSubmitReply = async () => {
+    const text = replyText.trim();
+    if (!text) return;
+    if (!isAuthenticated) {
+      router.push("/login");
+      return;
+    }
+    if (!complaint._apiId) return;
+
+    setPostingComment(true);
+    setCommentError("");
+    try {
+      const posted = await communityService.addComment(commentTargetId, text);
+      setComments((prev) => [...prev, posted]);
+      setCommentsLoaded(true);
+      setReplyText("");
+    } catch (err) {
+      setCommentError(err instanceof Error ? err.message : "Could not post comment.");
+    } finally {
+      setPostingComment(false);
+    }
   };
 
   return (
     <motion.article
+      id={`complaint-${complaint.id}`}
       initial={{ opacity: 0, y: 20 }}
       animate={{ opacity: 1, y: 0 }}
-      className="bg-bg-elevated border border-border rounded-2xl p-4 sm:p-6 mb-6 shadow-sm hover:shadow-md transition-shadow relative overflow-hidden"
+      className={`bg-bg-elevated rounded-2xl p-4 sm:p-6 mb-6 transition-all relative overflow-hidden ${
+        highlighted
+          ? "border-2 border-accent ring-2 ring-accent/30 shadow-lg shadow-accent/15 bg-accent/[0.03]"
+          : "border border-border shadow-sm hover:shadow-md"
+      }`}
     >
+      {highlighted && (
+        <div className="mb-3 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-accent/15 text-accent text-xs font-semibold">
+          <Sparkles size={12} />
+          <span>Shared Community Issue</span>
+        </div>
+      )}
       {/* Top Header */}
       <div className="flex items-start justify-between mb-4">
         <div className="flex items-center gap-3">
@@ -262,66 +355,135 @@ export function ComplaintPost({ complaint, onVote, relatedInitiatives = [], onSe
             <span>{complaint.communityVotes}</span>
           </button>
           <button
-            onClick={() => setShowReply(!showReply)}
-            className={`flex items-center gap-2 text-sm font-medium transition-colors ${showReply ? 'text-accent' : 'text-text-secondary hover:text-accent'}`}
+            type="button"
+            onClick={handleToggleComments}
+            className={`flex items-center gap-2 text-sm font-medium transition-colors cursor-pointer ${showReply ? 'text-accent' : 'text-text-secondary hover:text-accent'}`}
           >
             <MessageSquare size={20} />
-            <span>{comments.length > 0 ? comments.length : t("comm.post.reply")}</span>
+            <span>{displayCommentsCount > 0 ? displayCommentsCount : t("comm.post.reply")}</span>
           </button>
           <button
-            onClick={handleShare}
-            className="flex items-center gap-2 text-sm font-medium text-text-secondary hover:text-accent transition-colors"
+            type="button"
+            onClick={() => {
+              void handleShare();
+            }}
+            className="flex items-center gap-2 text-sm font-medium text-text-secondary hover:text-accent transition-colors cursor-pointer"
           >
             {isCopied ? <Check size={20} className="text-success" /> : <Share2 size={20} />}
-            <span className={isCopied ? "text-success" : ""}>{isCopied ? t("common.copiedExcl") : t("post.share")}</span>
+            <span className={isCopied ? "text-success" : ""}>{isCopied ? "Link Copied!" : t("post.share")}</span>
           </button>
         </div>
       </div>
 
-      {/* Reply / Comment Section (Local State) */}
+      {/* Instagram-Style Comment Section (Public read; login required to post) */}
       <AnimatePresence>
         {showReply && (
           <motion.div
             initial={{ opacity: 0, height: 0 }}
             animate={{ opacity: 1, height: "auto" }}
             exit={{ opacity: 0, height: 0 }}
-            className="border-t border-border mt-4 pt-4"
+            className="border-t border-border mt-4 pt-4 space-y-3"
           >
-            {comments.length > 0 && (
-              <div className="space-y-3 mb-4 max-h-40 overflow-y-auto hide-scrollbar">
-                {comments.map((comment, i) => (
-                  <div key={i} className="flex gap-3 bg-bg-surface p-3 rounded-xl border border-border">
-                    <div className="w-8 h-8 rounded-full bg-accent/10 flex items-center justify-center shrink-0">
-                      <User size={14} className="text-accent" />
-                    </div>
-                    <div>
-                      <div className="flex items-center gap-2 mb-1">
-                        <span className="text-xs font-semibold text-text-primary">{t("common.you")}</span>
-                        <span className="text-[10px] text-text-muted">{formatRelativeTime(comment.date.toISOString())}</span>
-                      </div>
-                      <p className="text-sm text-text-secondary">{comment.text}</p>
-                    </div>
-                  </div>
-                ))}
+            <div className="flex items-center justify-between text-xs text-text-muted">
+              <span className="font-semibold text-text-secondary">
+                Comments ({displayCommentsCount})
+              </span>
+              {!isAuthenticated && (
+                <span>View only — log in to comment</span>
+              )}
+            </div>
+
+            {commentError && (
+              <div className="p-2.5 rounded-xl bg-danger/10 border border-danger/30 text-xs text-danger">
+                {commentError}
               </div>
             )}
-            <div className="flex items-center gap-2">
-              <input
-                type="text"
-                placeholder={t("post.writeComment")}
-                className="flex-1 bg-bg-surface border border-border rounded-full px-4 py-2 text-sm focus:outline-none focus:border-accent text-text-primary"
-                value={replyText}
-                onChange={(e) => setReplyText(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && handleSubmitReply()}
-              />
-              <button
-                onClick={handleSubmitReply}
-                disabled={!replyText.trim()}
-                className="w-9 h-9 rounded-full bg-accent flex items-center justify-center text-white disabled:opacity-50 disabled:cursor-not-allowed hover:bg-accent-hover transition-colors"
-              >
-                <Send size={16} />
-              </button>
-            </div>
+
+            {loadingComments ? (
+              <p className="text-xs text-text-muted py-2">Loading comments...</p>
+            ) : comments.length === 0 ? (
+              <p className="text-xs text-text-muted py-2">
+                No comments yet. {isAuthenticated ? "Be the first to comment!" : "Log in to start the conversation."}
+              </p>
+            ) : (
+              <div className="space-y-3 max-h-60 overflow-y-auto pr-1">
+                {comments.map((comment) => {
+                  const initial = (comment.author_name || "C").charAt(0).toUpperCase();
+                  return (
+                    <div key={comment.id} className="flex items-start gap-2.5">
+                      <div className="w-7 h-7 rounded-full bg-accent/15 text-accent flex items-center justify-center text-xs font-bold shrink-0 mt-0.5">
+                        {initial}
+                      </div>
+                      <div className="flex-1 min-w-0 text-sm">
+                        <div className="leading-snug">
+                          <span className="font-semibold text-text-primary mr-1.5">
+                            {comment.author_name}
+                          </span>
+                          {comment.author_role === "admin" && (
+                            <span className="inline-block text-[10px] px-1.5 py-0.2 rounded bg-accent/15 text-accent font-medium mr-1.5">
+                              Admin
+                            </span>
+                          )}
+                          {comment.author_role === "ngo" && (
+                            <span className="inline-block text-[10px] px-1.5 py-0.2 rounded bg-success/15 text-success font-medium mr-1.5">
+                              NGO
+                            </span>
+                          )}
+                          <span className="text-text-secondary break-words">{comment.content}</span>
+                        </div>
+                        <p className="text-[11px] text-text-muted mt-0.5">
+                          {formatRelativeTime(comment.created_at)}
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {isAuthenticated ? (
+              <div className="flex items-center gap-2 pt-2 border-t border-border/50">
+                <div className="w-8 h-8 rounded-full bg-accent/15 text-accent flex items-center justify-center text-xs font-bold shrink-0">
+                  {(user?.name || "U").charAt(0).toUpperCase()}
+                </div>
+                <input
+                  type="text"
+                  placeholder={t("post.writeComment") || "Add a comment..."}
+                  className="flex-1 bg-bg-surface border border-border rounded-full px-4 py-2 text-sm focus:outline-none focus:border-accent text-text-primary"
+                  value={replyText}
+                  maxLength={1000}
+                  disabled={postingComment}
+                  onChange={(e) => setReplyText(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey) {
+                      e.preventDefault();
+                      void handleSubmitReply();
+                    }
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    void handleSubmitReply();
+                  }}
+                  disabled={!replyText.trim() || postingComment}
+                  className="px-3.5 h-9 rounded-full bg-accent flex items-center justify-center gap-1.5 text-white text-xs font-semibold disabled:opacity-50 disabled:cursor-not-allowed hover:bg-accent-hover transition-colors cursor-pointer"
+                >
+                  <Send size={14} />
+                  <span>{postingComment ? "..." : "Post"}</span>
+                </button>
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/50 text-xs text-text-secondary bg-bg-surface/60 px-3 py-2.5 rounded-xl">
+                <span>Want to join the discussion? Log in to post a comment.</span>
+                <Link
+                  href="/login"
+                  className="font-semibold text-accent hover:underline shrink-0"
+                >
+                  Log in to Comment →
+                </Link>
+              </div>
+            )}
           </motion.div>
         )}
       </AnimatePresence>

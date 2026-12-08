@@ -60,6 +60,7 @@ export interface Complaint {
   approved: boolean;
   // Internal UUID for API calls (different from display id which is complaint_code)
   _apiId?: string;
+  commentsCount?: number;
   // Community Feed & AI Routing Extensions
   amountRaised?: number;
   targetAmount?: number;
@@ -88,6 +89,15 @@ export interface TimelineEvent {
   note?: string;
   actor?: string;
   actorRole?: "system" | "official" | "validator" | "citizen";
+}
+
+export interface ComplaintComment {
+  id: string;
+  complaint_id: string;
+  author_name: string;
+  author_role: string;
+  content: string;
+  created_at: string;
 }
 
 export interface ProofOfAction {

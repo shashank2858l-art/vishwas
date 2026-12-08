@@ -1,5 +1,6 @@
 import api from "./api";
 import type { ApiResponse } from "./api";
+import type { ComplaintComment } from "@/lib/types";
 
 interface VoteResult {
   validation: { id: string; complaint_id: string; user_id: string; type: string };
@@ -14,6 +15,16 @@ export const communityService = {
 
   async verify(complaintId: string) {
     const res = (await api.post(`/validation/${complaintId}/verify`)) as ApiResponse<VoteResult>;
+    return res.data;
+  },
+
+  async listComments(complaintId: string) {
+    const res = (await api.get(`/complaints/${complaintId}/comments`)) as ApiResponse<ComplaintComment[]>;
+    return res.data || [];
+  },
+
+  async addComment(complaintId: string, content: string) {
+    const res = (await api.post(`/complaints/${complaintId}/comments`, { content })) as ApiResponse<ComplaintComment>;
     return res.data;
   },
 };

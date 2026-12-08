@@ -25,6 +25,7 @@ export interface ApiComplaint {
   genuineness_score: number;
   support_votes?: number;
   trusted_verifies?: number;
+  comments_count?: number;
   created_at: string;
   updated_at: string;
 }

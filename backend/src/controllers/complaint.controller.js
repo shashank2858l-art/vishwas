@@ -3,8 +3,24 @@
  */
 
 const ComplaintService = require('../services/complaint.service');
+const ComplaintModel = require('../models/complaint.model');
+const ComplaintCommentModel = require('../models/complaintComment.model');
 const UploadService = require('../services/upload.service');
+const AppError = require('../utils/AppError');
+const { COMPLAINT_STATUS } = require('../config/constants');
 const { sendSuccess, sendPaginated } = require('../utils/response');
+
+function isPublicComplaint(complaint) {
+  if (complaint?.status !== COMPLAINT_STATUS.VERIFIED) return false;
+
+  const summary = complaint.ai_summary;
+  if (typeof summary !== 'string' || !summary.startsWith('{')) return true;
+  try {
+    return JSON.parse(summary)?.decision !== 'rejected';
+  } catch {
+    return true;
+  }
+}
 
 const ComplaintController = {
   async create(req, res, next) {
@@ -64,7 +80,51 @@ const ComplaintController = {
       if (priority) filters.priority = priority;
 
       const result = await ComplaintService.listComplaints(filters, page, limit, req.user);
+      // Attach comment counts per complaint cleanly (non-blocking)
+      try {
+        const ids = result.data.map((c) => c.id).filter(Boolean);
+        const commentCounts = await ComplaintCommentModel.countByComplaintIds(ids);
+        result.data = result.data.map((c) => ({
+          ...c,
+          comments_count: commentCounts[c.id] || 0,
+        }));
+      } catch {
+        // Non-blocking fallback
+      }
+
       return sendPaginated(res, result.data, result.page, result.limit, result.count);
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  async listComments(req, res, next) {
+    try {
+      const complaint = await ComplaintModel.findById(req.params.id);
+      if (!isPublicComplaint(complaint)) {
+        throw AppError.notFound('Complaint not found');
+      }
+      const comments = await ComplaintCommentModel.listByComplaintId(req.params.id);
+      return sendSuccess(res, comments, 'Comments retrieved');
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  async addComment(req, res, next) {
+    try {
+      const complaint = await ComplaintModel.findById(req.params.id);
+      if (!isPublicComplaint(complaint)) {
+        throw AppError.notFound('Complaint not found');
+      }
+      const comment = await ComplaintCommentModel.create({
+        complaint_id: req.params.id,
+        user_id: req.user.id,
+        author_name: req.user.name || 'Citizen',
+        author_role: req.user.role || 'citizen',
+        content: req.body.content,
+      });
+      return sendSuccess(res, comment, 'Comment posted', 201);
     } catch (err) {
       next(err);
     }
@@ -76,24 +136,25 @@ const ComplaintController = {
       const filters = {};
       // PUBLIC FEED: Only show verified (auto-published) complaints
       // This excludes: rejected (spam), pending_review (needs admin), and newly submitted
-      filters.status = 'verified';
+      filters.status = COMPLAINT_STATUS.VERIFIED;
       if (category) filters.category = category;
       if (priority) filters.priority = priority;
 
       const result = await ComplaintService.listComplaints(filters, page || 1, limit || 50, null);
 
-      // Secondary safety filter: exclude any complaint AI flagged as rejected
-      // (in case status was manually changed but ai_summary still says rejected)
-      result.data = result.data.filter(c => {
-        if (!c.ai_summary) return true; // legacy complaints without AI
-        try {
-          const parsed = typeof c.ai_summary === 'string' && c.ai_summary.startsWith('{')
-            ? JSON.parse(c.ai_summary)
-            : null;
-          if (parsed && parsed.decision === 'rejected') return false;
-        } catch { /* not JSON, allow */ }
-        return true;
-      });
+      result.data = result.data.filter(isPublicComplaint);
+
+      // Attach comment counts per complaint cleanly (non-blocking)
+      try {
+        const ids = result.data.map((c) => c.id).filter(Boolean);
+        const commentCounts = await ComplaintCommentModel.countByComplaintIds(ids);
+        result.data = result.data.map((c) => ({
+          ...c,
+          comments_count: commentCounts[c.id] || 0,
+        }));
+      } catch {
+        // Non-blocking fallback
+      }
 
       return sendPaginated(res, result.data, result.page, result.limit, result.count);
     } catch (err) {

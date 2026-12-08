@@ -71,9 +71,18 @@ const complaintIdRule = [
     .isUUID().withMessage('Invalid complaint ID'),
 ];
 
+const commentRules = [
+  param('id')
+    .isUUID().withMessage('Invalid complaint ID'),
+  body('content')
+    .trim()
+    .isLength({ min: 1, max: 1000 }).withMessage('Comment must be 1-1000 characters'),
+];
+
 module.exports = {
   createComplaintRules,
   updateComplaintRules,
   trackComplaintRules,
   complaintIdRule,
+  commentRules,
 };

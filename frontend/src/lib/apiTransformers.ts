@@ -102,6 +102,7 @@ export function mapApiComplaintToFrontend(api: ApiComplaint, timeline?: ApiTimel
 
     // Internal reference to UUID for API calls
     _apiId: api.id,
+    commentsCount: api.comments_count ?? 0,
   };
 }
 
