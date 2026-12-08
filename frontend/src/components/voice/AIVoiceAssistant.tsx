@@ -187,7 +187,7 @@ function ResultPreview({ result }: { result: StructuredComplaint }) {
         )}
         {result.translated_text && (
           <div className="mt-2 p-3 bg-bg-primary rounded-lg border border-border">
-            <p className="text-xs text-text-muted mb-1">{t("voice.englishTranslation")}</p>
+            <p className="text-xs text-text-muted mb-1">{t("submit.review.complaint")}</p>
             <p className="text-sm text-text-secondary">{result.translated_text}</p>
           </div>
         )}
@@ -488,18 +488,39 @@ export function AIVoiceAssistant({ onComplete, onCancel }: AIVoiceAssistantProps
           <p className="text-sm text-text-secondary mb-4">
             {t("voice.noResult")}
           </p>
-          <Button variant="primary" size="md" onClick={() => {
-            const userTexts = gemini.transcript.filter(t => t.role === "user").map(t => t.text).join(" ");
-            onComplete({
-              category: "other",
-              priority: "medium",
-              summary: userTexts.slice(0, 500),
-              location: "",
-              original_text: userTexts,
-              translated_text: userTexts,
-              affected_people: 1,
-            });
-          }}>
+          <Button
+            variant="primary"
+            size="md"
+            onClick={async () => {
+              const userTexts = gemini.transcript.filter((item) => item.role === "user").map((item) => item.text).join(" ");
+              const targetCode = effectiveLang.langCode.split("-")[0].toLowerCase();
+              let finalText = userTexts;
+              if (userTexts.trim()) {
+                try {
+                  const res = await fetch("/api/translate", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ text: userTexts, to: targetCode }),
+                  });
+                  if (res.ok) {
+                    const data = (await res.json()) as { translation?: string };
+                    if (data.translation) finalText = data.translation;
+                  }
+                } catch {
+                  // Fallback to captured text
+                }
+              }
+              onComplete({
+                category: "other",
+                priority: "medium",
+                summary: finalText.slice(0, 500),
+                location: "",
+                original_text: userTexts,
+                translated_text: finalText,
+                affected_people: 1,
+              });
+            }}
+          >
             {t("voice.useTranscript")}
           </Button>
         </div>

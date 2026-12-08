@@ -76,13 +76,39 @@ function base64PCM16ToFloat32(base64: string): Float32Array {
 const SYSTEM_PROMPT = (language: string) => `You are a civic complaint assistant for a government grievance platform called VISHWAS in India.
 
 CRITICAL RULES:
-1. ALWAYS speak in ${language}. Every word you say must be in ${language}.
+1. ALWAYS speak ONLY in ${language}. Every single word you speak must be in ${language}.
 2. You are collecting details about a civic issue (water, roads, sanitation, etc).
 3. Be warm, fast, and empathetic. Do NOT ask too many questions. 
 4. Just ask for the core problem and the location. That is enough. 
 5. DO NOT output any JSON formatting. DO NOT output backticks or structured data. Just converse naturally.
 6. Keep your responses VERY SHORT (1-2 sentences maximum).
-7. If the user mixes languages, still understand and respond in ${language}.`;
+7. Even if the citizen speaks in English, ${language}, or mixed languages, ALWAYS understand them and respond ONLY in ${language}. Never switch to another language.`;
+
+function needsTranslationToTarget(text: string, targetCode: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return false;
+  if (targetCode === "en") {
+    return /[^\x00-\x7F]/.test(trimmed);
+  }
+  return /[A-Za-z]{2,}/.test(trimmed);
+}
+
+async function translateToTargetLanguage(text: string, targetCode: string): Promise<string> {
+  const trimmed = text.trim();
+  if (!trimmed || !needsTranslationToTarget(trimmed, targetCode)) return text;
+  try {
+    const res = await fetch("/api/translate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: trimmed, to: targetCode }),
+    });
+    if (!res.ok) return text;
+    const data = (await res.json()) as { translation?: string };
+    return data.translation || text;
+  } catch {
+    return text;
+  }
+}
 
 export function useGeminiLive(): UseGeminiLiveReturn {
   const [status, setStatus] = useState<GeminiLiveStatus>("idle");
@@ -98,6 +124,10 @@ export function useGeminiLive(): UseGeminiLiveReturn {
   const playbackCtxRef = useRef<AudioContext | null>(null);
   const nextPlayTimeRef = useRef(0);
   const aiTextBuffer = useRef<string>("");
+  const userTurnBuffer = useRef<string>("");
+  const transcriptRef = useRef<TranscriptEntry[]>([]);
+  const targetLanguageRef = useRef<string>("English");
+  const targetLangCodeRef = useRef<string>("en");
   const isStoppedRef = useRef(false);
 
   /* Cleanup all resources */
@@ -153,14 +183,42 @@ export function useGeminiLive(): UseGeminiLiveReturn {
   const appendTranscriptChunk = useCallback((role: "user" | "ai", chunk: string) => {
     const cleanChunk = chunk.replace(/```json[\s\S]*?```/gi, "");
     if (!cleanChunk) return;
-    setTranscript((prev) => {
-      const last = prev[prev.length - 1];
-      if (last && last.role === role) {
-        return [...prev.slice(0, -1), { role, text: last.text + cleanChunk }];
-      }
-      const trimmed = cleanChunk.trimStart();
-      if (!trimmed) return prev;
-      return [...prev, { role, text: trimmed }];
+    const previous = transcriptRef.current;
+    const last = previous[previous.length - 1];
+    const continuesTurn = last?.role === role;
+    const text = continuesTurn ? last.text + cleanChunk : cleanChunk.trimStart();
+    if (!text) return;
+
+    const next = [...(continuesTurn ? previous.slice(0, -1) : previous), { role, text }];
+    transcriptRef.current = next;
+    setTranscript(next);
+  }, []);
+
+  /* Translate completed spoken user turn into the user-selected target language */
+  const finalizeUserTurnLanguage = useCallback(() => {
+    const rawUserTurn = userTurnBuffer.current.trim();
+    if (!rawUserTurn) return;
+    userTurnBuffer.current = "";
+
+    const targetCode = targetLangCodeRef.current;
+    if (!needsTranslationToTarget(rawUserTurn, targetCode)) return;
+
+    const socket = wsRef.current;
+    const turns = transcriptRef.current;
+    let turnIndex = turns.length - 1;
+    while (turnIndex >= 0 && turns[turnIndex].role !== "user") turnIndex--;
+    if (turnIndex < 0) return;
+    const turn = turns[turnIndex];
+
+    void translateToTargetLanguage(rawUserTurn, targetCode).then((translated) => {
+      if (!translated || translated === rawUserTurn || isStoppedRef.current || wsRef.current !== socket) return;
+
+      const current = transcriptRef.current;
+      if (current[turnIndex] !== turn) return;
+      const next = [...current];
+      next[turnIndex] = { ...turn, text: translated };
+      transcriptRef.current = next;
+      setTranscript(next);
     });
   }, []);
 
@@ -201,14 +259,18 @@ export function useGeminiLive(): UseGeminiLiveReturn {
   });
 
   /* Start a session */
-  const start = useCallback(async (language: string, _langCode: string, greeting: string) => {
+  const start = useCallback(async (language: string, langCode: string, greeting: string) => {
     isStoppedRef.current = false;
     setStatus("connecting");
     setError(null);
     setTranscript([]);
+    transcriptRef.current = [];
     setStructuredResult(null);
     setDetectedLanguage(language);
+    targetLanguageRef.current = language || "English";
+    targetLangCodeRef.current = (langCode || "en").split("-")[0].toLowerCase();
     aiTextBuffer.current = "";
+    userTurnBuffer.current = "";
 
     const apiKey = process.env.NEXT_PUBLIC_GEMINI_API_KEY;
     if (!apiKey) {
@@ -281,11 +343,13 @@ export function useGeminiLive(): UseGeminiLiveReturn {
           if (msg.serverContent) {
             const inputChunk = msg.serverContent?.inputTranscription?.text;
             if (typeof inputChunk === "string" && inputChunk) {
+              userTurnBuffer.current += inputChunk;
               appendTranscriptChunk("user", inputChunk);
             }
 
             const outputChunk = msg.serverContent?.outputTranscription?.text;
             if (typeof outputChunk === "string" && outputChunk) {
+              finalizeUserTurnLanguage();
               aiTextBuffer.current += outputChunk;
               appendTranscriptChunk("ai", outputChunk);
               setStatus("ai_speaking");
@@ -293,6 +357,7 @@ export function useGeminiLive(): UseGeminiLiveReturn {
 
             const parts = msg.serverContent?.modelTurn?.parts;
             if (parts) {
+              finalizeUserTurnLanguage();
               for (const part of parts) {
                 if (part.text && !part.thought && !outputChunk) {
                   aiTextBuffer.current += part.text;
@@ -307,6 +372,7 @@ export function useGeminiLive(): UseGeminiLiveReturn {
             }
 
             if (msg.serverContent?.turnComplete) {
+              finalizeUserTurnLanguage();
               aiTextBuffer.current = "";
               if (!isStoppedRef.current) {
                 setStatus("listening");
@@ -340,9 +406,9 @@ export function useGeminiLive(): UseGeminiLiveReturn {
       setError(err instanceof Error ? err.message : "Failed to start AI session");
       setStatus("error");
     }
-  }, [cleanup, appendTranscriptChunk, playAudioChunk]);
+  }, [cleanup, appendTranscriptChunk, finalizeUserTurnLanguage, playAudioChunk]);
 
-  /* Stop session — triggers JSON generation via REST API for reliability */
+  /* Stop session — triggers JSON generation via REST API in selected target language */
   const stop = useCallback(async () => {
     if (isStoppedRef.current) return;
     isStoppedRef.current = true;
@@ -353,8 +419,11 @@ export function useGeminiLive(): UseGeminiLiveReturn {
       wsRef.current.close();
     }
 
-    // 2. Format the transcript for the REST API
-    const conversationHistory = transcript.map(t => `${t.role === "user" ? "Citizen" : "Assistant"}: ${t.text}`).join("\n");
+    // 2. Format the transcript for the REST API (use live ref so final chunks are never lost)
+    const activeTranscript = transcriptRef.current.length > 0 ? transcriptRef.current : transcript;
+    const conversationHistory = activeTranscript
+      .map((t) => `${t.role === "user" ? "Citizen" : "Assistant"}: ${t.text}`)
+      .join("\n");
 
     if (!conversationHistory.trim()) {
       cleanup();
@@ -362,16 +431,23 @@ export function useGeminiLive(): UseGeminiLiveReturn {
       return;
     }
 
-    // 3. Extract the report as JSON with a low-latency Gemini configuration
+    const targetLanguage = targetLanguageRef.current || detectedLanguage || "English";
+    const targetCode = targetLangCodeRef.current || "en";
+
+    // 3. Extract the report as JSON strictly in the selected language
     const apiKey = process.env.NEXT_PUBLIC_GEMINI_API_KEY;
     try {
       const requestBody = JSON.stringify({
         systemInstruction: {
-          parts: [{ text: "You are an expert civic data extractor. Read the transcript and output a JSON block matching the requested schema. Do NOT output anything outside the JSON block. Crucially, optimize the 'translated_text' field to be a clear, professional English sentence describing the Citizen's exact problem and location." }]
+          parts: [{
+            text: `You are an expert multilingual civic data extractor. Read the conversation transcript and output a JSON block matching the requested schema. Do NOT output anything outside the JSON block. CRITICAL LANGUAGE RULE: The citizen selected "${targetLanguage}". Regardless of whether the citizen spoke in English, ${targetLanguage}, or a mix of languages, you MUST translate and write BOTH 'translated_text' AND 'summary' strictly in ${targetLanguage} ONLY. Never leave English in 'translated_text' when ${targetLanguage} is selected (unless ${targetLanguage} is English), and never leave non-English script in 'translated_text' when English is selected.`,
+          }],
         },
         contents: [{
           role: "user",
-          parts: [{ text: `Analyze this conversation between a citizen and a civic assistant:\n\n${conversationHistory}\n\nOutput EXACTLY this JSON object:\n{ "category": "<one of: water, roads, sanitation, harassment, corruption, ration, safety, abuse, other>", "priority": "<one of: low, medium, high, critical>", "summary": "<2-3 sentence English summary>", "location": "<location mentioned, or empty string if none>", "original_text": "<citizen's problem in original language>", "translated_text": "<A clear, professional English sentence describing the citizen's problem and request>", "affected_people": <estimated number or 1> }` }]
+          parts: [{
+            text: `Analyze this conversation between a citizen and a civic assistant (selected target language: ${targetLanguage}):\n\n${conversationHistory}\n\nOutput EXACTLY this JSON object:\n{ "category": "<one of: water, roads, sanitation, harassment, corruption, ration, safety, abuse, other>", "priority": "<one of: low, medium, high, critical>", "summary": "<2-3 sentence summary strictly in ${targetLanguage} ONLY>", "location": "<location mentioned in ${targetLanguage} (or clear place name), or empty string if none>", "original_text": "<citizen's problem as spoken>", "translated_text": "<A clear, complete complaint statement strictly in ${targetLanguage} ONLY describing the citizen's problem and request>", "affected_people": <estimated number or 1> }`,
+          }],
         }],
         generationConfig: {
           temperature: 0.1,
@@ -423,12 +499,21 @@ export function useGeminiLive(): UseGeminiLiveReturn {
         return;
       }
 
-      let parsed: unknown;
+      let parsed: StructuredComplaint;
       try {
         // Handle both plain JSON and markdown-wrapped JSON
         const cleanText = textResponse.replace(/```(?:json)?\s*([\s\S]*?)\s*```/g, '$1').trim();
-        parsed = JSON.parse(cleanText);
-        setStructuredResult(parsed as StructuredComplaint);
+        parsed = JSON.parse(cleanText) as StructuredComplaint;
+
+        // Guarantee translated_text and summary strictly match the selected language
+        if (parsed.translated_text && needsTranslationToTarget(parsed.translated_text, targetCode)) {
+          parsed.translated_text = await translateToTargetLanguage(parsed.translated_text, targetCode);
+        }
+        if (parsed.summary && needsTranslationToTarget(parsed.summary, targetCode)) {
+          parsed.summary = await translateToTargetLanguage(parsed.summary, targetCode);
+        }
+
+        setStructuredResult(parsed);
         setStatus("done");
       } catch (parseError) {
         console.error("JSON Parse Error:", parseError, textResponse);
@@ -442,7 +527,7 @@ export function useGeminiLive(): UseGeminiLiveReturn {
     } finally {
       cleanup();
     }
-  }, [transcript, cleanup]);
+  }, [transcript, detectedLanguage, cleanup]);
 
   /* Cancel — discard everything */
   const cancel = useCallback(() => {
@@ -450,6 +535,7 @@ export function useGeminiLive(): UseGeminiLiveReturn {
     cleanup();
     setStatus("idle");
     setTranscript([]);
+    transcriptRef.current = [];
     setStructuredResult(null);
     setError(null);
   }, [cleanup]);

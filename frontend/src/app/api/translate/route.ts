@@ -37,15 +37,13 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    if (to === "en") {
-      if (texts) return NextResponse.json({ translations: texts });
-      return NextResponse.json({ translation: text });
-    }
-
     const { translate } = await import("google-translate-api-x");
+
+    const isAsciiOnly = (val: string) => /^[\x00-\x7F]*$/.test(val);
 
     const translateOne = async (input: string): Promise<string> => {
       if (!input || input.trim().length === 0) return input || "";
+      if (to === "en" && isAsciiOnly(input)) return input;
       const cacheKey = getCacheKey(input, to);
       const cached = cache.get(cacheKey);
       if (cached) return cached;

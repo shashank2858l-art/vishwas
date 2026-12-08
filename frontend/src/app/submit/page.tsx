@@ -83,7 +83,7 @@ export default function SubmitPage() {
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
-  const { t, bcp47 } = useI18n();
+  const { t, bcp47, language } = useI18n();
 
   /* Pre-fill from URL */
   useEffect(() => {
@@ -107,20 +107,51 @@ export default function SubmitPage() {
   /* Combined transcript text */
   const fullText = speech.transcript + speech.interimTranscript;
 
+  /* Ensure spoken voice input matches selected language */
+  const normalizeSpokenText = useCallback(async (raw: string): Promise<string> => {
+    const trimmed = raw.trim();
+    if (!trimmed) return "";
+    const needsEn = language === "en" && /[^\x00-\x7F]/.test(trimmed);
+    const needsNonEn = language !== "en" && /[A-Za-z]{2,}/.test(trimmed);
+    if (!needsEn && !needsNonEn) return trimmed;
+    try {
+      const res = await fetch("/api/translate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: trimmed, to: language }),
+      });
+      if (!res.ok) return trimmed;
+      const data = (await res.json()) as { translation?: string };
+      return (data.translation || trimmed).trim();
+    } catch {
+      return trimmed;
+    }
+  }, [language]);
+
   /* Sync speech to complaint text */
   const handleToggleRecording = useCallback(() => {
     if (speech.isListening) {
       speech.stopListening();
-      setComplaintText((prev) => prev + speech.transcript + speech.interimTranscript);
+      const captured = (speech.transcript + speech.interimTranscript).trim();
+      if (captured) {
+        void normalizeSpokenText(captured).then((translated) => {
+          setComplaintText((prev) => (prev ? `${prev.trim()} ${translated}` : translated));
+        });
+      }
     } else {
       speech.resetTranscript();
       speech.startListening();
     }
-  }, [speech]);
+  }, [speech, normalizeSpokenText]);
 
   const handleSwitchToText = () => {
     if (speech.isListening) speech.stopListening();
-    if (fullText) setComplaintText((prev) => prev || fullText.trim());
+    const pending = fullText.trim();
+    if (pending) {
+      void normalizeSpokenText(pending).then((translated) => {
+        setComplaintText((prev) => prev || translated);
+      });
+    }
     setInputMode("text");
   };
 
@@ -129,9 +160,15 @@ export default function SubmitPage() {
   const canProceedToDetails = !!selectedCategory;
   const canSubmit = canProceedToCategory && canProceedToDetails;
 
-  const goNext = () => {
+  const goNext = async () => {
     if (step === "input") {
-      if (inputMode === "voice" && fullText) setComplaintText(fullText.trim());
+      if (inputMode === "voice") {
+        const sourceText = (fullText || complaintText).trim();
+        if (sourceText) {
+          const translated = await normalizeSpokenText(sourceText);
+          setComplaintText(translated);
+        }
+      }
       setStep("category");
     } else if (step === "category") setStep("details");
     else if (step === "details") setStep("review");
